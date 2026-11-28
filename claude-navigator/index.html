@@ -879,6 +879,11 @@
   .mail-rh .who .mail-av { width: 36px; height: 36px; font-size: var(--fs-body); }
   .clara-btn .n { font-style: normal; font-size: var(--fs-label); font-weight: var(--fw-bold); background: var(--clara); color: #fff; border-radius: var(--r-card); padding: 0 var(--sp-1h); margin-left: var(--sp-1); }
   .clara-btn .n[hidden] { display: none; }
+  .mail-m .fl .hand-tag, .mail-rh .hand-tag { border: 0; color: #fff; font-size: 10px; font-weight: var(--fw-bold); letter-spacing: .02em; line-height: 1; padding: 2px 5px; border-radius: var(--r-pill); cursor: pointer; flex: none; }
+  .mail-m .fl .hand-tag:hover, .mail-rh .hand-tag:hover { filter: brightness(1.12); }
+  .mail-given { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; font-size: var(--fs-label); color: var(--muted); }
+  .mail-given b { color: var(--text); font-weight: var(--fw-bold); }
+  .mail-given button.go { border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: var(--fw-bold); cursor: pointer; padding: 0; }
   .inv-tag { font-style: normal; font-size: var(--fs-micro); font-weight: var(--fw-bold); background: #3D6A8A; color: #fff; border-radius: var(--r-xs); padding: 1px var(--sp-1h) 1px var(--sp-1); margin-right: var(--sp-1h); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; vertical-align: 1px; } .inv-tag .gly { width: 10px; height: 10px; margin: 0; }
   .clara-tag { font-style: normal; font-size: var(--fs-micro); font-weight: var(--fw-bold); background: var(--clara); color: #fff; border-radius: var(--r-xs); padding: 1px var(--sp-1h); margin-right: var(--sp-1h); white-space: nowrap; }
   .mail-rh .clara-strip { order: 8; display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); padding: var(--sp-1h) var(--sp-2h); border: 0; border-radius: var(--r-control); background: color-mix(in srgb, var(--clara) 10%, var(--win)); font: inherit; font-size: var(--fs-body); color: var(--text); text-align: left; cursor: default; }
@@ -5211,6 +5216,7 @@
     if (!nodeOf(a.folderId)) return;
     const link = addLink(a.folderId, realTitle(title), url, { autoName: true });
     if (a.kind !== 'chat' && a.kind !== 'project') { link.as = a.kind === 'artifactChat' ? 'artifact' : a.kind; save(); renderSide(); }
+    if (a.linkMail) { try { linkAdd(a.linkMail.ref, Object.assign({ t: 'action', key: `node:${link.id}`, id: link.id, name: link.name }, a.linkMail.tie || {})); } catch (e) { /* the work is still there */ } }
     if (a.design) { link.design = dsMark(a.design.type, a.design.staff); save(); setTimeout(() => { try { if (nodeOf(link.id) && dsShowing(link)) dsCapture(link, true); dsRepaint(); } catch (e) { /* moved on */ } }, 9000); }
     toast(`Saved in ${nodeOf(a.folderId).name}`, true);
     renderToolbar();
@@ -14351,6 +14357,8 @@ body { width: max-content !important; min-width: 0 !important; }
       r.querySelector('.avs').appendChild(mailAvatar(who && who.emailAddress && who.emailAddress.name, who && who.emailAddress && who.emailAddress.address));
       r.querySelector('b').textContent = name;
       r.querySelector('.fl').innerHTML = `${x.importance === 'high' ? '<span class="hi">!</span>' : ''}${x.hasAttachments ? ico('clip') : ''}${x.flag && x.flag.flagStatus === 'flagged' ? ico('flag') : ''}`;
+      // Given to a staff member: their initials, in their colour. In columns it sits with the subject, so every column stays where it belongs.
+      { const hc = handChip(x); if (hc) { const sjw = wide ? r.querySelector('.sjw') : null; if (sjw) sjw.prepend(hc); else r.querySelector('.fl').prepend(hc); } }
       r.querySelector('.dt').textContent = wide ? mailWhenWide(x.receivedDateTime) : mailWhen(x.receivedDateTime);
       r.querySelector('.sj').textContent = x.subject || '(No subject)'; r.dataset.mid = x.id; r.tabIndex = 0;
       r.querySelector('.pv').textContent = (mailUi.search && x._folderName && !/^inbox$/i.test(x._folderName) ? `${x._folderName} \u00b7 ` : '') + (x.bodyPreview || '').replace(/\s+/g, ' ');
@@ -15333,8 +15341,36 @@ body { width: max-content !important; min-width: 0 !important; }
   // Nothing is written anywhere (monday.com, a document, the calendar) until you have seen it and confirmed.
   const LINKS_KEY = 'claudeNavigator.links.v1';
   const linkStore = (() => { try { const l = JSON.parse(ls.get(LINKS_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } })();
-  function linkAdd(a, b) { if (!a || !b || !a.key || !b.key) return; linkStore.push({ a, b, at: Date.now() }); if (linkStore.length > 800) linkStore.splice(0, linkStore.length - 800); ls.set(LINKS_KEY, JSON.stringify(linkStore)); mailUi.rel = null; }
+  function linkAdd(a, b) { if (!a || !b || !a.key || !b.key) return; linkStore.push({ a, b, at: Date.now() }); if (linkStore.length > 800) linkStore.splice(0, linkStore.length - 800); ls.set(LINKS_KEY, JSON.stringify(linkStore)); mailUi.rel = null; handIdx = null; }
   const linksOf = key => linkStore.filter(l => l.a.key === key || l.b.key === key).map(l => (l.a.key === key ? l.b : l.a)).reverse();
+  // Which emails you have given to a staff member, so the list can show it and you can go straight to the work.
+  let handIdx = null;
+  function handLinks() {
+    if (handIdx) return handIdx;
+    handIdx = new Map();
+    for (const l of linkStore) for (const [a, b] of [[l.a, l.b], [l.b, l.a]]) {
+      if (!a || !b || a.t !== 'mail' || b.t !== 'action') continue;
+      const cur = handIdx.get(a.key);
+      if (!cur || (l.at || 0) > (cur.at || 0)) handIdx.set(a.key, Object.assign({}, b, { at: l.at || 0 }));
+    }
+    return handIdx;
+  }
+  const handOf = x => (x ? handLinks().get(`mail:${x.conversationId || x.id}`) || null : null);
+  // Who it went to, and in what colour: from the link, or from where the work sits now.
+  function handWho(h) {
+    let name = h.staff || '', colour = h.colour || '';
+    if (!name || !colour) { try { const c = teamCtxOf(h.id); if (c && c.staff) { const st = (cosTeam().nodes || []).find(z => z.folderId === c.staff.id); if (st) { name = name || st.name; colour = colour || st.color; } } } catch (e) { /* it may have moved */ } }
+    return { name: name || 'a staff member', colour: colour || 'var(--accent)' };
+  }
+  const handMark = who => (who || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '\u2192';
+  function handChip(x) {
+    const h = handOf(x); if (!h) return null;
+    const who = handWho(h), b = document.createElement('button');
+    b.className = 'hand-tag'; b.style.background = who.colour; b.textContent = handMark(who.name);
+    b.title = `Given to ${who.name}${h.name ? `, on \u201c${h.name}\u201d` : ''}${h.at ? ` on ${new Date(h.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}` : ''}. Click to open the work.`;
+    b.addEventListener('click', e => { e.stopPropagation(); linkOpen(h); });
+    return b;
+  }
   const mailRef = m => ({ t: 'mail', key: `mail:${m.conversationId || m.id}`, acc: m._acc || (mailState.sel || {}).acc, id: m.id, name: m.subject || '(No subject)', from: m.from || null, at: m.receivedDateTime || '' });
   const LINK_WORD = { mail: 'Email', file: 'File', folder: 'Folder', cal: 'Meeting', monday: 'monday.com', action: 'Action' };
   function linkOpen(r) {
@@ -15887,6 +15923,20 @@ body { width: max-content !important; min-width: 0 !important; }
     if (mailUi.rel === R && mailUi.msg === m) mailRenderMain();
   }
   function mailRelatedPaint(m, hd) {
+    // Given to a staff member: said plainly, above the rest, with one click to the work itself.
+    try {
+      const h = handOf(m);
+      if (h) {
+        const who = handWho(h), g = document.createElement('div'); g.className = 'mail-given';
+        const chip = document.createElement('button'); chip.className = 'hand-tag'; chip.style.background = who.colour; chip.textContent = handMark(who.name);
+        chip.title = 'Open the work'; chip.addEventListener('click', () => linkOpen(h));
+        const tx = document.createElement('span'); tx.innerHTML = 'Given to <b></b>'; tx.querySelector('b').textContent = who.name;
+        if (h.at) tx.append(` \u00b7 ${new Date(h.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`);
+        const go2 = document.createElement('button'); go2.className = 'go'; go2.textContent = h.name ? `Open \u201c${String(h.name).slice(0, 40)}\u201d` : 'Open the work';
+        go2.addEventListener('click', () => linkOpen(h));
+        g.append(chip, tx, go2); hd.appendChild(g);
+      }
+    } catch (e) { /* the related list below still shows */ }
     const key = `${m._acc || ''}|${m.id}`, R = mailUi.rel && mailUi.rel.key === key ? mailUi.rel : null;
     if (!R) { mailRelatedLoad(m); return; }
     R.links = linksOf(mailRef(m).key);
@@ -16224,7 +16274,7 @@ body { width: max-content !important; min-width: 0 !important; }
       if (!e.newValue) return;
       if (e.key === MAIL_KEY) { const n = JSON.parse(e.newValue); for (const k of ['profiles', 'sigs', 'shared', 'learn', 'lastStaffBy', 'lastBoard', 'threads']) if (n[k] !== undefined) mailState[k] = n[k]; if (mailOn()) mailSideRender(); }
       else if (e.key === CAL_KEY) { const keep = calState.view; Object.assign(calState, JSON.parse(e.newValue)); calState.view = keep; if (calOn()) calRender(); }
-      else if (e.key === LINKS_KEY) { const n = JSON.parse(e.newValue); if (Array.isArray(n)) { linkStore.length = 0; linkStore.push(...n); mailUi.rel = null; } }
+      else if (e.key === LINKS_KEY) { const n = JSON.parse(e.newValue); if (Array.isArray(n)) { linkStore.length = 0; linkStore.push(...n); mailUi.rel = null; handIdx = null; } }
     } catch (err) { /* a half-written value: the next save puts it right */ }
   });
   // ===== Working with your staff from Mail =====
@@ -16394,7 +16444,10 @@ body { width: max-content !important; min-width: 0 !important; }
       setApp('cos'); cosUi.tab = 'work'; openStaff(n.id);
       cosUi.adding = true; cosUi.claudeShut = false; cosUi.srcFrom = 'claude'; renderCos();
       if (act) go({ kind: 'page', url: act.url }); else newInFolder('chat', folder ? folder.id : null);
-      if (act) linkAdd(mailRef(m), { t: 'action', key: `node:${act.id}`, id: act.id, name: act.name });
+      // The email and the work are tied together both ways, so the email shows who has it and takes you there.
+      const tie = { staff: n.name, colour: n.color || '' };
+      if (act) linkAdd(mailRef(m), Object.assign({ t: 'action', key: `node:${act.id}`, id: act.id, name: act.name }, tie));
+      else if (state.autoFile) state.autoFile.linkMail = { ref: mailRef(m), tie };          // (linked as soon as Claude gives the new chat its address)
       let tries = 0;
       const send = () => viewExec(SEND_PROMPT(prompt)).then(r => { if (r === 'none' && ++tries < 8) setTimeout(send, 1500); }).catch(() => { if (++tries < 8) setTimeout(send, 1500); });
       setTimeout(send, act ? 3500 : 1500);
