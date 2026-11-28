@@ -1788,6 +1788,7 @@
   .cos-rbar .tb.on { background: var(--sel); color: var(--text); }
   .cos-rbar .seg .tb.on { background: var(--win); box-shadow: 0 0 0 1px var(--line); }
   [data-rname][hidden] { display: none !important; }
+  .rcard .rwhere { margin: var(--sp-1) 0 0; font-size: var(--fs-micro); color: var(--muted); }
   .cos-cal { padding: var(--sp-2h) var(--sp-3h) 0; display: grid; gap: var(--sp-2); }
   .cos-cal .cal-head { display: flex; align-items: center; gap: var(--sp-1); }
   .cos-cal .cal-head b { margin-left: var(--sp-2); font-size: var(--fs-body); }
@@ -10638,13 +10639,17 @@
         row.querySelector('.st').textContent = r.missing ? 'Not found in Claude' : r.paused ? 'Paused' : (r.link || r.fromProject) ? 'Active' : 'Not linked';
         row.title = `${r.name}\n${r.what || ''}`;
         row.addEventListener('dblclick', () => cosOpenRoutine(n, r));
+        row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); showMenu(e.clientX, e.clientY, [
+          { label: 'Open in Claude', run: () => cosOpenRoutine(n, r) },
+          { label: 'Edit in Claude\u2026', sub: 'What it does and when it runs are set there', run: () => cosEditRoutine(n, r) },
+        ]); });
         grid.appendChild(row);
         continue;
       }
       const c = document.createElement('div');
       c.className = 'fcard rcard' + (r.paused ? ' paused' : '');
       c.dataset.rid = r.id; c.dataset.rname = r.name + ' ' + n.name; c.dataset.sid = n.id;
-      c.innerHTML = `<div class="rhead"><span class="rclock">${small('schedule', KIND_COLOUR.schedule)}</span><b></b><span class="rstate"></span></div><div class="when"></div><p></p><div class="links"></div><div class="last"></div><div class="row2 racts"><button class="tb open">${UI.external}<span class="t">Open</span></button><button class="tb pause"></button><button class="tb del">${UI.trash}<span class="t">Delete</span></button></div>`;
+      c.innerHTML = `<div class="rhead"><span class="rclock">${small('schedule', KIND_COLOUR.schedule)}</span><b></b><span class="rstate"></span></div><div class="when"></div><p></p><div class="links"></div><div class="last"></div><div class="row2 racts"><button class="tb open">${UI.external}<span class="t">Open</span></button><button class="tb redit"><span class="t">Edit…</span></button><button class="tb pause"></button><button class="tb del">${UI.trash}<span class="t">Delete</span></button></div><div class="rwhere">What it does and when it runs are set in Claude.</div>`;
       c.querySelector('b').textContent = r.name;
       // The card is a window onto the task in Claude: a label only when something needs attention.
       const st = r.missing ? 'Not found in Claude' : r.paused ? 'Paused' : (r.link || r.fromProject) ? '' : 'Not linked';
@@ -10664,6 +10669,11 @@
       ob.title = `Open \u201c${r.name}\u201d in Claude`;
       ob.addEventListener('click', () => cosOpenRoutine(n, r));
       if (r.what && String(r.what).trim().length >= 20) { const rb = document.createElement('button'); rb.type = 'button'; rb.className = ob.className.replace(/\bopen\b/, '').trim() + ' run-here'; rb.innerHTML = '<span class="t">Run Here</span>'; rb.title = `Have the ${n.name} do this now, through your API key, and bring back a draft. The task in Claude is not touched.`; rb.addEventListener('click', e => { e.stopPropagation(); staffRun(n, { title: r.name, detail: r.what, src: { kind: 'ask', label: r.name } }); }); ob.parentNode.insertBefore(rb, ob); }
+      const eb = c.querySelector('.redit');
+      eb.hidden = !r.link && !r.fromProject;
+      eb.title = `Open “${r.name}” in Claude and go straight to its Edit. What it does, when it runs and what it may do are all set there, not here.`;
+      eb.addEventListener('click', () => cosEditRoutine(n, r));
+      c.querySelector('.rwhere').hidden = !r.link && !r.fromProject;
       const pb = c.querySelector('.pause');
       pb.innerHTML = `${r.paused ? UI.play : UI.pause}<span class="t">${r.paused ? 'Resume' : 'Pause'}</span>`;
       pb.title = r.paused ? 'Show it as running again' : 'Mark it as paused here (pause the task in Claude too)';
@@ -20644,6 +20654,34 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     if (Date.now() - (cosUi.scheduledReadAt || 0) > gap) { cosUi.scheduledReadAt = Date.now(); refreshLibrary(true); }
   }
   // Delete a routine here and in Claude: Claude's page for it is opened and its Delete is pressed.
+  // A routine is Claude's scheduled task: what it does and when it runs live there, not here. Edit opens the
+  // task's own page and then presses Claude's own Edit, so you land on the thing you came to change rather
+  // than having to hunt for it. If Claude has moved it, the page is still open and you are told so.
+  const ROUTINE_EDIT = `(async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const label = e => ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
+    const find = re => [...document.querySelectorAll('button, [role="button"], [role="menuitem"], a')].find(b => re.test(label(b)) && label(b).length < 40);
+    for (let i = 0; i < 20; i++) {
+      const direct = find(/^edit( task| routine| scheduled task| instructions)?$/i);
+      if (direct) { direct.click(); return 'done'; }
+      if (i % 4 === 3) {
+        const more = find(/^(more|more options|options|actions|menu|edit\\u2026|\\u2026|\\.\\.\\.)$/i) || [...document.querySelectorAll('main button[aria-haspopup], button[aria-haspopup="menu"]')].pop();
+        if (more) { more.click(); await sleep(450); const it = find(/^edit/i); if (it) { it.click(); return 'done'; } }
+      }
+      await sleep(300);
+    }
+    return 'no edit';
+  })()`;
+  function cosEditRoutine(n, r) {
+    if (!r.link && !r.fromProject) return toast(`“${r.name}” is not linked to a Claude task yet. Right-click it, Link Claude Task.`);
+    cosOpenRoutine(n, r);
+    let tries = 0;
+    const press = () => {
+      if (++tries > 14) return toast(`Opened “${r.name}” in Claude. Its Edit is on that page: what it does and when it runs are set there.`);
+      viewExec(ROUTINE_EDIT).then(res => { if (res !== 'done') setTimeout(press, 700); }).catch(() => setTimeout(press, 700));
+    };
+    setTimeout(press, 1400);
+  }
   const ROUTINE_DELETE = `(async () => {
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const label = e => ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
