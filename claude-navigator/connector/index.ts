@@ -85,6 +85,26 @@ const DESIGN_TOOL = {
   }, required: ["name"] },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
+// A routine telling him what it found. It goes to his app, not to Claude's own notifications and not by email:
+// it shows at the top of his Chief of Staff panel, and he opens it there and carries on talking about it.
+const TELL_TOOL = {
+  name: "tell_me",
+  title: "Tell him in his Chief of Staff app",
+  description: "Report what a scheduled routine found or suggests. Use this at the end of every routine, instead of Claude's own notifications and instead of sending him an email: it shows at the top of the Chief of Staff panel on his Mac and on his phone, marked as coming from a routine, and he can open it and carry on talking to you about it. Say the useful thing in the heading, not \"your routine has run\". Never use em dashes. This only tells him: it does not send, create or change anything. For things he needs to approve, use show_for_approval instead.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      heading: { type: "string", description: "One short line saying the useful thing, as you would say it to him. For example \"Work from home Monday, Tuesday and Friday\", not \"Weekly diary review has run\"." },
+      what: { type: "string", description: "What you found and why, in a few short paragraphs. Plain text, blank lines between paragraphs. This is what he reads before deciding whether to talk to you about it." },
+      from: { type: "string", description: "The staff member this is from, in his own words (for example \"Executive Assistant\"). Leave out if unsure." },
+      routine: { type: "string", description: "The name of the routine, as it is called in Claude." },
+      link: { type: "string", description: "The address of this conversation, if you know it, so he can come straight back to it. Leave out rather than guess." },
+      needs_you: { type: "boolean", description: "true when you are waiting on an answer from him, false when you are only telling him. Default false." },
+    },
+    required: ["heading", "what"],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
 const ASK_TOOLS = [{
   name: "lookup_address",
   title: "Find a person's email address",
@@ -371,7 +391,7 @@ const CAPS = { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/
 const MODERN = ["2026-07-28"], LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PV = "io.modelcontextprotocol/protocolVersion";
 const SERVER_INFO = { name: "chief-of-staff-app", title: "Chief of Staff app", version: "1.8.1" };
-const INSTRUCTIONS = "Use show_for_approval to hand emails, meetings and calendar or mail changes to the user's app, where he approves them. It never sends or changes anything by itself.";
+const INSTRUCTIONS = "Use show_for_approval to hand emails, meetings and calendar or mail changes to the user's app, where he approves them. It never sends or changes anything by itself. At the end of a scheduled routine, use tell_me to report what you found, rather than Claude's own notifications or an email.";
 // Only Claude's own pages may call this from a browser (a request from Claude's servers carries no Origin at all).
 const originOk = (o: string | null) => { if (!o) return true; try { const h = new URL(o).hostname.toLowerCase(); return ["claude.ai", "claude.com", "anthropic.com"].some(d => h === d || h.endsWith("." + d)); } catch { return false; } };
 
@@ -422,7 +442,7 @@ async function mcp(req: Request, secret: string) {
     const uiCap = caps.extensions && caps.extensions["io.modelcontextprotocol/ui"];
     const panel = ctx.panel !== false && !!uiCap && (!Array.isArray(uiCap.mimeTypes) || uiCap.mimeTypes.includes(UI_MIME));
     const answers = ctx.answers === true;        // (an older app says nothing about it, and could not answer)
-    const toolList = () => TOOLS.map(t => panel && t.name === "show_for_approval" ? { ...t, _meta: { ui: { resourceUri: UI_URI, visibility: ["model", "app"] }, "ui/resourceUri": UI_URI } } : t).concat(ctx.studio === true ? [DESIGN_TOOL as any] : []).concat(answers ? ASK_TOOLS as any[] : []);
+    const toolList = () => TOOLS.map(t => panel && t.name === "show_for_approval" ? { ...t, _meta: { ui: { resourceUri: UI_URI, visibility: ["model", "app"] }, "ui/resourceUri": UI_URI } } : t).concat([TELL_TOOL as any]).concat(ctx.studio === true ? [DESIGN_TOOL as any] : []).concat(answers ? ASK_TOOLS as any[] : []);
     if (m.method === "tools/list") return ok(modern ? { tools: toolList(), ttlMs: 300000, cacheScope: "private" } : { tools: toolList() });
     if (m.method === "tools/call") {
       const a = p.arguments || {};
@@ -439,6 +459,19 @@ async function mcp(req: Request, secret: string) {
           for (const k of KINDS) (Array.isArray(st[k]) ? st[k] : []).forEach((v, n) => lines.push(`- ${ONE[k]} ${n + 1}: ${SAY[v] || v}`));
           return `Reference ${o.ref}, handed over ${String(o.created_at).slice(0, 16).replace("T", " ")} UTC:\n${lines.join("\n") || "- nothing listed"}`; }).join("\n\n");
         return ok({ content: [{ type: "text", text: text + "\n\nItems are numbered in the order you gave them. Do not say anything was sent: he sends emails and invitations himself." }], structuredContent: { states: list.map((o: any) => ({ ref: o.ref, state: o.state })) } });
+      }
+      // A routine reporting in. Sealed to his Mac like everything else here, and left for the app to collect.
+      if (p.name === "tell_me") {
+        const heading = String(a.heading || "").trim().slice(0, 200);
+        const what = String(a.what || "").trim().slice(0, 6000);
+        if (!heading || !what) return ok({ content: [{ type: "text", text: "Give a heading and what you found." }], isError: true });
+        const link = String(a.link || "").trim().slice(0, 500);
+        const note = { heading, what, from: String(a.from || "").trim().slice(0, 120), routine: String(a.routine || "").trim().slice(0, 160), link: /^https:\/\/claude\.ai\//.test(link) ? link : "", needs_you: a.needs_you === true };
+        const sealed = await seal(box[0].pub, JSON.stringify({ at: Date.now(), note }));
+        await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 2 * 864e5).toISOString()}`, { method: "DELETE" });
+        const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });
+        if (!r.ok) return ok({ content: [{ type: "text", text: "It could not be passed to his app just now. Try again in a moment." }], isError: true });
+        return ok({ content: [{ type: "text", text: "Told him in his Chief of Staff app. It is at the top of his panel, marked as coming from a routine, and he can open it there and carry on talking to you. Do not also email him about this, and do not say he has read it." }] });
       }
       // A small question for his Mac. It is left for the app to collect, and this call waits (up to about 25 seconds)
       // for the answer, which is passed on and wiped. If the Mac is asleep or the app is shut, Claude is told so.

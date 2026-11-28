@@ -2161,9 +2161,13 @@ ipcMain.handle('conn-pull', async e => {
   if (!fromOwnWindow(e)) return null; const c = connGet(); if (!c || !c.on) return { ok: true, items: [], fresh: [], cmds: [] };
   try {
     const r = await connPost('pull', {}, c.t); if (!r.ok) return { ok: false, gone: r.status === 401 };
-    const items = [], ids = [], designs = [];
-    // (a design he saved from a chat is not something to approve: it goes straight to the Design Studio)
-    for (const row of r.data.rows || []) { ids.push(row.id); try { const o = connOpen(c, row.sealed); if (o && o.design && typeof o.design === 'object') { const D = {}; for (const k of ['name', 'type', 'staff', 'profile', 'folder', 'file', 'link']) D[k] = typeof o.design[k] === 'string' ? o.design[k].slice(0, 300) : ''; designs.push(D); } else items.push(Object.assign(o, { id: row.id })); } catch (er) { /* not for this Mac, or damaged: dropped */ } }
+    const items = [], ids = [], designs = [], notes = [];
+    // (a design he saved from a chat is not something to approve: it goes straight to the Design Studio;
+    //  a routine reporting in is not either: it goes to the top of the Chief of Staff panel)
+    for (const row of r.data.rows || []) { ids.push(row.id); try { const o = connOpen(c, row.sealed);
+      if (o && o.design && typeof o.design === 'object') { const D = {}; for (const k of ['name', 'type', 'staff', 'profile', 'folder', 'file', 'link']) D[k] = typeof o.design[k] === 'string' ? o.design[k].slice(0, 300) : ''; designs.push(D); }
+      else if (o && o.note && typeof o.note === 'object') { const N = { id: row.id, at: +o.at || Date.now(), needs: o.note.needs_you === true }; for (const [k, max] of [['heading', 200], ['what', 6000], ['from', 120], ['routine', 160], ['link', 500]]) N[k] = typeof o.note[k] === 'string' ? o.note[k].slice(0, max) : ''; notes.push(N); }
+      else items.push(Object.assign(o, { id: row.id })); } catch (er) { /* not for this Mac, or damaged: dropped */ } }
     if (items.length) connBoxPut(connBox().filter(x => !items.some(y => y.id === x.id)).concat(items));        // kept here before the relay's copy goes
     if (ids.length) await connPost('ack', { ids }, c.t);
     // (buttons pressed in the panel in the Claude chat: which item of which hand-over, and whether to open or dismiss it)
@@ -2173,7 +2177,7 @@ ipcMain.handle('conn-pull', async e => {
       .map(x => { const o = { ref: String(x.ref), kind: x.kind, index: x.index, act: x.act }; if (x.act === 'amend') { o.data = {}; for (const k of AMEND[x.kind] || []) if (x.data && typeof x.data[k] === 'string') o.data[k] = x.data[k].slice(0, 400); } return o; });
     // (small questions Claude has for this Mac: a name to look up, when you are free, who your staff are)
     const asks = (Array.isArray(r.data.asks) ? r.data.asks : []).filter(q => q && /^[0-9a-f-]{36}$/.test(String(q.id)) && ['lookup_address', 'find_free_time', 'list_staff', 'list_design_folders'].includes(q.kind)).slice(0, 10).map(q => ({ id: String(q.id), kind: q.kind, args: q.args && typeof q.args === 'object' ? q.args : {} }));
-    return { ok: true, fresh: items.map(x => x.id), items: connBox(), cmds, asks, designs };
+    return { ok: true, fresh: items.map(x => x.id), items: connBox(), cmds, asks, designs, notes };
   } catch (er) { return { ok: false }; }
 });
 const apiKeyFile = () => path.join(app.getPath('userData'), 'api-key.bin');

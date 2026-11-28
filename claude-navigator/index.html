@@ -1789,6 +1789,12 @@
   .cos-rbar .seg .tb.on { background: var(--win); box-shadow: 0 0 0 1px var(--line); }
   [data-rname][hidden] { display: none !important; }
   .rcard .rwhere { margin: var(--sp-1) 0 0; font-size: var(--fs-micro); color: var(--muted); }
+  /* A routine that went looking for you reads differently from anything that merely arrived. */
+  .brow.from-routine { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: var(--r-card); }
+  .brow.from-routine:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .brow.from-routine .go { color: var(--accent-ink); font-weight: var(--fw-bold); }
+  .brow.from-routine .ic.routine { color: var(--accent-ink); }
+  .note-dlg .note-body { max-height: 46vh; overflow: auto; white-space: pre-wrap; line-height: 1.5; }
   .cos-cal { padding: var(--sp-2h) var(--sp-3h) 0; display: grid; gap: var(--sp-2); }
   .cos-cal .cal-head { display: flex; align-items: center; gap: var(--sp-1); }
   .cos-cal .cal-head b { margin-left: var(--sp-2); font-size: var(--fs-body); }
@@ -9393,7 +9399,8 @@
     const outputLine = '';          // (staff are no longer told to hand over a final output: designs are saved to the Design Studio on purpose)
     // (kept short: how to use the connector well is in the skill the connector itself carries, "chief-of-staff-app")
     const appLine = connOnFlag() ? 'Anything that makes or changes something of mine (calendar entries, emails, meetings, actions for my staff, mail rules and folders, documents) goes through the Chief of Staff app connector, following its chief-of-staff-app skill. I approve it in my app. Use Microsoft 365, Outlook, Gmail and other tools only to read, never to create, change, send or delete.' : '';
-    return [`You are ${n.name}${p ? ` at ${p.name}` : ''}.`, n.role ? `Your role: ${n.role}` : '', ...skillLines, ...chiefLines, outputLine, appLine, asstRule(p), ...folderAccessLines(n)].filter(Boolean).join('\n\n');
+    const routineLine = connOnFlag() ? 'When one of your routines finishes, report what you found with the connector\u2019s tell_me, not with Claude\u2019s own notifications and not by email. It reaches me at the top of my Chief of Staff panel, and I open it there and carry on talking to you. Lead with the useful thing, not with the fact that the routine ran.' : '';
+    return [`You are ${n.name}${p ? ` at ${p.name}` : ''}.`, n.role ? `Your role: ${n.role}` : '', ...skillLines, ...chiefLines, outputLine, appLine, routineLine, asstRule(p), ...folderAccessLines(n)].filter(Boolean).join('\n\n');
   }
   function cosCopyInstructions(n) {
     navigator.clipboard.writeText(cosProjectInstructions(n)).catch(() => toast('That could not be copied. Try again.'));
@@ -17578,8 +17585,9 @@ body { width: max-content !important; min-width: 0 !important; }
       if (k === 'claude') continue;          // Claude has no icon of its own: a chat opens from a staff member, a folder, or the list of All Chats
       if (!isMain && hid.includes(k === 'folders' ? 'navigator' : k)) continue;
       const on = isMain ? false : dockNative(k) ? dockClaudeShowing() : sideHas(k);
-      const badge = k === 'mail' && mailUi.unread ? `<i class="dock-badge">${mailUi.unread > 99 ? '99+' : mailUi.unread}</i>` : '';
-      mk(k, label, dockIcon(cls) + badge, on, appWins.includes(k === 'folders' ? 'navigator' : k) ? `${label} (in its own window)` : label + (badge ? ` (${mailUi.unread} unread)` : ''), isMain);
+      const waiting = k === 'cos' ? rnoteUnread() : 0;
+      const badge = k === 'mail' && mailUi.unread ? `<i class="dock-badge">${mailUi.unread > 99 ? '99+' : mailUi.unread}</i>` : waiting ? `<i class="dock-badge">${waiting > 99 ? '99+' : waiting}</i>` : '';
+      mk(k, label, dockIcon(cls) + badge, on, appWins.includes(k === 'folders' ? 'navigator' : k) ? `${label} (in its own window)` : label + (waiting ? ` (${waiting} from your routines)` : badge ? ` (${mailUi.unread} unread)` : ''), isMain);
     }
     if (currentApp === 'cos' && document.body.classList.contains('cos-work') && cosUi.tab === 'work') {
       d.appendChild(Object.assign(document.createElement('span'), { className: 'dock-sep' }));
@@ -18252,6 +18260,16 @@ body { width: max-content !important; min-width: 0 !important; }
   // The brief: today's meetings, what needs you, and where the team is, from what the app already holds.
   function botBrief() {
     const p = activeProfile(), t = cosTeam(p), out = [], now = Date.now();
+    // A routine that has reported in comes first: it is the only thing here that went looking for you.
+    try {
+      const rn = cosNotes.filter(x => !x.read).slice(-5).reverse();
+      if (rn.length) out.push({ h: 'From your routines', items: rn.map(x => {
+        const st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === x.from);
+        return { ic: 'routine', who: st ? { name: st.name, color: st.color || '' } : (x.from ? { name: x.from, color: '' } : null),
+          title: x.heading, sub: [x.from, x.routine ? `\u201c${x.routine}\u201d` : '', ago(x.at)].filter(Boolean).join(' \u00b7 '),
+          go: x.needs ? 'Answer' : 'Read', run: () => rnoteOpen(x.id) };
+      }) });
+    } catch (e) { /* the rest of the brief still shows */ }
     try { const l = botLately(p, t); if (l.length) out.push({ h: 'Where you left off', items: l }); } catch (e) { /* the rest of the brief still shows */ }
     const today = [];
     try {
@@ -19115,6 +19133,60 @@ body { width: max-content !important; min-width: 0 !important; }
     const r = await window.navigatorApp.connProfiles(about).catch(() => null);
     if (r && r.ok) ls.set('claudeNavigator.connProfilesSent', key);
   }
+  // ----- What your routines tell you -----
+  // A routine finishes in Claude and reports in through the connector, instead of Claude's own notifications
+  // or an email. The note waits at the top of the Chief of Staff panel, the Mac tells you once, and opening it
+  // shows what the routine said with a way straight back into the conversation.
+  const RNOTE_KEY = 'claudeNavigator.cosNotes';
+  let cosNotes = []; try { cosNotes = JSON.parse(ls.get(RNOTE_KEY) || '[]') || []; } catch (e) { cosNotes = []; }
+  const rnoteSave = () => { cosNotes = cosNotes.slice(-60); ls.set(RNOTE_KEY, JSON.stringify(cosNotes)); };
+  const rnoteUnread = () => cosNotes.filter(x => !x.read).length;
+  function rnoteTake(list) {
+    const have = new Set(cosNotes.map(x => x.id)), add = (list || []).filter(x => x && x.id && !have.has(x.id));
+    if (!add.length) return;
+    cosNotes = cosNotes.concat(add.map(x => Object.assign({}, x, { read: false })));
+    rnoteSave();
+    for (const n of add) rnoteTell(n);
+    try { cosBotSoon(); } catch (e) { /* the panel draws it next time */ }
+    try { dockRender(); } catch (e) { /* no dock */ }
+  }
+  // The Mac's own notification, worded so a routine never reads like an email.
+  function rnoteTell(n) {
+    try {
+      if (!('Notification' in window)) return;
+      const who = n.from || 'A routine';
+      const t = new Notification(`${who}: ${n.routine || 'a routine'}`, { body: String(n.heading || '').slice(0, 180), silent: false });
+      t.onclick = () => { try { window.navigatorApp.appFocus && window.navigatorApp.appFocus(); } catch (e) { /* already here */ } rnoteOpen(n.id); };
+    } catch (e) { /* the panel still has it */ }
+  }
+  function rnoteOpen(id) {
+    const n = cosNotes.find(x => x.id === id); if (!n) return;
+    if (!n.read) { n.read = true; rnoteSave(); try { dockRender(); } catch (e) { /* no dock */ } }
+    const d = mailDlg('granola-dlg note-dlg', '<h2></h2><p class="hint"></p><div class="pre-out note-body"></div><div class="dlg-actions"><button class="btn" data-x="gone">Nothing Needed</button><span class="dlg-spacer"></span><button class="btn" data-x="task">Open the Routine</button><button class="btn-primary" data-x="talk">Talk About This</button></div>');
+    d.style.width = 'min(720px, 92vw)';
+    d.querySelector('h2').textContent = n.heading || 'From a routine';
+    d.querySelector('.hint').textContent = [n.from || '', n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? new Date(n.at).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''].filter(Boolean).join(' \u00b7 ');
+    d.querySelector('.note-body').textContent = n.what || '';
+    d.querySelector('[data-x="task"]').hidden = !n.link;
+    d.addEventListener('click', e => {
+      const x = e.target.dataset && e.target.dataset.x; if (!x) return;
+      if (x === 'gone') { cosNotes = cosNotes.filter(y => y.id !== n.id); rnoteSave(); try { cosBotSoon(); dockRender(); } catch (er) { /* drawn next time */ } }
+      if (x === 'task' && n.link) { setApp('claude'); go({ kind: 'page', url: n.link }); }
+      if (x === 'talk') rnoteTalk(n);
+      d.close();
+    });
+  }
+  // Carrying on with the routine: its own conversation when it gave us one, otherwise a new chat with that
+  // staff member, opened with what the routine said already in it so you are not starting from nothing.
+  function rnoteTalk(n) {
+    if (n.link) { setApp('claude'); return go({ kind: 'page', url: n.link }); }
+    const t = cosTeam(), st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === n.from);
+    const text = `Your routine ${n.routine ? `\u201c${n.routine}\u201d ` : ''}told me: ${n.heading}\n\n${n.what}\n\nLet us talk about it.`;
+    navigator.clipboard.writeText(text).catch(() => {});
+    if (st) { setApp('cos'); openStaff(st.id); }
+    startInProject(st && st.claudeProject ? st.claudeProject.url : HOME);
+    toast('A new chat is open, and what the routine said is copied. Paste it to carry on.');
+  }
   async function connPoll() {
     clearTimeout(connUi.timer);
     try { connTellProfiles(); } catch (e) { /* next time round */ }
@@ -19126,6 +19198,7 @@ body { width: max-content !important; min-width: 0 !important; }
         if (r && r.gone) connUi.status = { on: false };
         if (r && r.ok && (r.asks || []).length) connAsks(r.asks);
         if (r && r.ok && (r.designs || []).length) for (const D of r.designs) { try { dsFromChat(D); } catch (e) { toast('A design from Claude could not be saved. Save it from the Design Studio button above the chat.'); } }
+        if (r && r.ok && (r.notes || []).length) { try { rnoteTake(r.notes); } catch (e) { /* they are still in the panel next time */ } }
         if (r && r.ok && (r.cmds || []).length) setTimeout(() => connCmds(r.cmds), (r.fresh || []).length ? 600 : 0);
         if (r && r.ok && (r.fresh || []).length) {
           const open = Object.keys(connUi.open); connUi.items = (r.items || []).map(x => (open.includes(x.id) && connUi.items.find(y => y.id === x.id)) || x); connPaint(); chime('ready');
@@ -20049,7 +20122,7 @@ body { width: max-content !important; min-width: 0 !important; }
       try { botAdvicePaint(list); } catch (e) { /* the lists below still show */ }
       for (const s of brief) {
         list.appendChild(Object.assign(document.createElement('div'), { className: 'bh', textContent: s.h }));
-        for (const i of s.items) { const r = document.createElement('button'); r.type = 'button'; r.className = 'brow'; r.innerHTML = '<span class="ic"></span><span class="tx"><b></b><span></span></span><span class="go"></span>'; r.querySelector('.ic').className = 'ic ' + i.ic; r.querySelector('.ic').innerHTML = ico({ cal: 'cal', warn: 'warn', mail: 'mail', ok: 'check', note: 'pencil', team: 'people', meet: 'wave' }[i.ic] || 'dotc');
+        for (const i of s.items) { const r = document.createElement('button'); r.type = 'button'; r.className = 'brow' + (i.ic === 'routine' ? ' from-routine' : ''); r.innerHTML = '<span class="ic"></span><span class="tx"><b></b><span></span></span><span class="go"></span>'; r.querySelector('.ic').className = 'ic ' + i.ic; r.querySelector('.ic').innerHTML = ico({ cal: 'cal', warn: 'warn', mail: 'mail', ok: 'check', note: 'pencil', team: 'people', meet: 'wave', routine: 'schedule' }[i.ic] || 'dotc');
           if (i.who) { const av = r.querySelector('.ic'); av.className = 'ic who'; av.textContent = cosInitials({ name: i.who.name }); if (i.who.color) { av.style.background = i.who.color; av.style.color = '#fff'; } }
           r.title = i.title + (i.sub ? '\n' + i.sub : ''); r.querySelector('b').textContent = i.title; r.querySelector('.tx span').textContent = i.sub || ''; r.querySelector('.go').textContent = i.go || ''; r.addEventListener('click', i.run); list.appendChild(r); }
       }
