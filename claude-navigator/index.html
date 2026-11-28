@@ -15476,7 +15476,7 @@ body { width: max-content !important; min-width: 0 !important; }
     if (handIdx) return handIdx;
     handIdx = new Map();
     for (const l of linkStore) for (const [a, b] of [[l.a, l.b], [l.b, l.a]]) {
-      if (!a || !b || a.t !== 'mail' || b.t !== 'action') continue;
+      if (!a || !b || a.t !== 'mail' || (b.t !== 'action' && b.t !== 'staff')) continue;
       const cur = handIdx.get(a.key);
       if (!cur || (l.at || 0) > (cur.at || 0)) handIdx.set(a.key, Object.assign({}, b, { at: l.at || 0 }));
     }
@@ -15490,20 +15490,25 @@ body { width: max-content !important; min-width: 0 !important; }
     return { name: name || 'a staff member', colour: colour || 'var(--accent)' };
   }
   const handMark = who => (who || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '\u2192';
+  // "Given to" when the email was handed over and a chat was started, "Connected to" when it was only tied
+  // to them. A tie to the person has no piece of work to name, so it names neither.
+  const handWord = h => (h && h.how === 'link' ? 'Connected to' : 'Given to');
+  const handGo = h => (h && h.t === 'staff' ? 'their page' : 'the work');
   function handChip(x) {
     const h = handOf(x); if (!h) return null;
     const who = handWho(h), b = document.createElement('button');
     b.className = 'hand-tag'; b.style.background = who.colour; b.textContent = handMark(who.name);
-    b.title = `Given to ${who.name}${h.name ? `, on \u201c${h.name}\u201d` : ''}${h.at ? ` on ${new Date(h.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}` : ''}. Click to open the work.`;
+    b.title = `${handWord(h)} ${who.name}${h.t !== 'staff' && h.name ? `, on \u201c${h.name}\u201d` : ''}${h.at ? ` on ${new Date(h.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}` : ''}. Click to open ${handGo(h)}.`;
     b.addEventListener('click', e => { e.stopPropagation(); linkOpen(h); });
     return b;
   }
   const mailRef = m => ({ t: 'mail', key: `mail:${m.conversationId || m.id}`, acc: m._acc || (mailState.sel || {}).acc, id: m.id, name: m.subject || '(No subject)', from: m.from || null, at: m.receivedDateTime || '' });
-  const LINK_WORD = { mail: 'Email', file: 'File', folder: 'Folder', cal: 'Meeting', monday: 'monday.com', action: 'Action' };
+  const LINK_WORD = { mail: 'Email', file: 'File', folder: 'Folder', cal: 'Meeting', monday: 'monday.com', action: 'Action', staff: 'Staff member' };
   function linkOpen(r) {
     if (r.t === 'mail') { if (!mailOn()) setApp('mail'); return mailOpen({ id: r.id, _acc: r.acc, subject: r.name, from: r.from, receivedDateTime: r.at || new Date().toISOString(), isRead: true }); }
     if (r.t === 'file') return window.navigatorApp.fsOpen(r.rel).then(err => { if (err) toast(`Could not open “${r.name}”: ${err}`); });
     if (r.t === 'folder' || r.t === 'action') { const n = nodeOf(r.id); if (!n) return toast('That is no longer in your folders.'); if (n.type === 'folder') setApp('navigator'); else if (currentApp !== 'navigator') setApp('claude'); return openNode(n); }
+    if (r.t === 'staff') { setApp('cos'); return openStaff(r.id); }
     if (r.t === 'cal') { calUi.date = calDayStart(new Date(r.at || Date.now())); if (!calOn()) setApp('cal'); else calRender(); return; }
     if (r.t === 'monday' && r.url) { setApp('monday'); return go({ kind: 'page', url: r.url }); }
   }
@@ -16057,9 +16062,9 @@ body { width: max-content !important; min-width: 0 !important; }
         const who = handWho(h), g = document.createElement('div'); g.className = 'mail-given';
         const chip = document.createElement('button'); chip.className = 'hand-tag'; chip.style.background = who.colour; chip.textContent = handMark(who.name);
         chip.title = 'Open the work'; chip.addEventListener('click', () => linkOpen(h));
-        const tx = document.createElement('span'); tx.innerHTML = 'Given to <b></b>'; tx.querySelector('b').textContent = who.name;
+        const tx = document.createElement('span'); tx.innerHTML = `${handWord(h)} <b></b>`; tx.querySelector('b').textContent = who.name;
         if (h.at) tx.append(` \u00b7 ${new Date(h.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`);
-        const go2 = document.createElement('button'); go2.className = 'go'; go2.textContent = h.name ? `Open \u201c${String(h.name).slice(0, 40)}\u201d` : 'Open the work';
+        const go2 = document.createElement('button'); go2.className = 'go'; go2.textContent = h.t !== 'staff' && h.name ? `Open \u201c${String(h.name).slice(0, 40)}\u201d` : `Open ${handGo(h)}`;
         go2.addEventListener('click', () => linkOpen(h));
         g.append(chip, tx, go2); hd.appendChild(g);
       }
@@ -16505,6 +16510,7 @@ body { width: max-content !important; min-width: 0 !important; }
       <div class="row"><span>Who</span><select name="who"></select></div>
       <label class="pick"><input type="radio" name="how" value="new" checked><span>Start a new action with this email</span></label>
       <label class="pick"><input type="radio" name="how" value="old"><span>Add it to an action that is open</span></label>
+      <label class="pick"><input type="radio" name="how" value="link"><span>Just connect it to them. Nothing is sent.</span></label>
       <div class="row old" hidden><span>Action</span><select name="act"></select></div>
       <div class="sec dict-sec"><span>What do you want done? (optional)</span><span class="dict-slot"></span></div>
       <textarea name="note" rows="3" placeholder="For example: draft a response, check this against the budget, file it"></textarea>
@@ -16529,9 +16535,18 @@ body { width: max-content !important; min-width: 0 !important; }
       const was = f('act').value;                                                // (the action you chose stays chosen: this runs on every change in the window)
       f('act').replaceChildren(...list.map(x => Object.assign(document.createElement('option'), { value: x.id, textContent: x.name })));
       if (was && list.some(x => x.id === was)) f('act').value = was;
-      const old = d.querySelector('[name="how"][value="old"]'); old.disabled = !list.length; if (!list.length) d.querySelector('[name="how"][value="new"]').checked = true;
+      const how0 = d.querySelector('[name="how"]:checked').value;
+      if (how0 === 'link' && list.length) f('act').prepend(Object.assign(document.createElement('option'), { value: '', textContent: `\u2014 just ${n ? n.name : 'them'}, not one piece of work \u2014` }));
+      if (was && list.some(x => x.id === was)) f('act').value = was; else if (how0 === 'link') f('act').value = '';
+      const old = d.querySelector('[name="how"][value="old"]'); old.disabled = !list.length; if (!list.length && how0 === 'old') d.querySelector('[name="how"][value="new"]').checked = true;
       old.parentNode.querySelector('span').textContent = list.length ? 'Add it to an action that is open' : n ? `Add it to an action that is open (${n.name} has none)` : `${p.name} has no staff yet: add some in Chief of Staff`;
-      d.querySelector('.row.old').hidden = d.querySelector('[name="how"]:checked').value !== 'old';
+      d.querySelector('.row.old').hidden = !(how0 === 'old' || (how0 === 'link' && list.length));
+      d.querySelector('.row.old span').textContent = how0 === 'link' ? 'Chat' : 'Action';
+      for (const el of d.querySelectorAll('.dict-sec, [name="note"], .sec.files, .hand-files')) el.hidden = how0 === 'link' || (el.classList.contains('files') && !files.length) || (el.classList.contains('hand-files') && !files.length);
+      d.querySelector('[data-x="ok"]').textContent = how0 === 'link' ? 'Connect' : 'Hand Over';
+      d.querySelector('.hint').textContent = how0 === 'link'
+        ? `\u201c${m.subject || '(No subject)'}\u201d from ${mailWho(m.from) || 'unknown'}. The email is marked as theirs and shows a way back to the work. Nothing is sent and no chat is started.`
+        : `\u201c${m.subject || '(No subject)'}\u201d from ${mailWho(m.from) || 'unknown'}. The email goes into a Claude chat in their project, where it shows as one of their open actions.`;
     };
     d.addEventListener('change', sync); sync();
     if (files.length) {
@@ -16541,7 +16556,16 @@ body { width: max-content !important; min-width: 0 !important; }
     d.addEventListener('click', async e => {
       const x = e.target.dataset && e.target.dataset.x; if (!x) return;
       if (x !== 'ok') return d.close();
-      const n = staff.find(z => z.id === f('who').value), how = d.querySelector('[name="how"]:checked').value, act = how === 'old' ? nodeOf(f('act').value) : null, note = f('note').value.trim();
+      const n = staff.find(z => z.id === f('who').value), how = d.querySelector('[name="how"]:checked').value, act = (how === 'old' || how === 'link') && f('act').value ? nodeOf(f('act').value) : null, note = f('note').value.trim();
+      if (how === 'link') {
+        if (!n) return;
+        const tie = { staff: n.name, colour: n.color || '', how: 'link' };
+        linkAdd(mailRef(m), act ? Object.assign({ t: 'action', key: `node:${act.id}`, id: act.id, name: act.name }, tie)
+          : Object.assign({ t: 'staff', key: `staff:${n.id}`, id: n.id, name: n.name }, tie));
+        mailState.lastStaffBy = Object.assign({}, mailState.lastStaffBy, { [p.id]: n.id }); mailState.lastHandProfile = p.id; mailSave();
+        d.close(); mailRenderMain();
+        return toast(`Connected to ${act ? `“${act.name}”` : n.name}. Nothing was sent.`, { label: 'Open', run: () => linkOpen(act ? { t: 'action', id: act.id } : { t: 'staff', id: n.id }) });
+      }
       const want = [...d.querySelectorAll('.hand-files input:checked')].map(i => files.find(a => a.id === i.dataset.att)).filter(Boolean);
       e.target.disabled = true; e.target.textContent = 'Handing over…';
       const T = await mailTextOf(A, m);
