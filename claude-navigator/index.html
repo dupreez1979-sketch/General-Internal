@@ -16384,7 +16384,7 @@ body { width: max-content !important; min-width: 0 !important; }
       (mailState.lastStaffBy = mailState.lastStaffBy || {})[p.id] = n.id; mailState.lastHandProfile = p.id; mailSave();
       const prompt = [`${meFirst()} has handed you this email${act ? ' to add to what you are already working on here' : ' to deal with'}.`, note ? `What he wants: ${note}` : 'He has not said what he wants yet: read it, say in a few lines what it is and what you suggest doing, and wait for his go-ahead.',
         saved.length ? (wherePath
-          ? `Its attachments are saved on his Mac for you to read: ${saved.join(', ')}. They are in ${wherePath}. Read them from there. If you cannot open that folder, it is because this chat is using a different folder of his Mac: ask to use the top folder ${companyFolderPath(p)} instead, which holds every company folder and every staff folder, then read them. Do not ask him to attach the files.`
+          ? `Its attachments are saved on his Mac for you to read: ${saved.join(', ')}. Ask to use the TOP folder ${companyFolderPath(p)}, never the folder the files are in: the top folder holds every company and staff folder, so he is asked once and you can reach anything he sends you after this. The files are then at ${wherePath}. Do not ask him to attach them.`
           : `Its attachments are saved in ${where}: ${saved.join(', ')}. ${/Downloads$/.test(where) ? `${meFirst()} can add them to this chat if you need to read them.` : 'Ask him to add one to this chat if you need to read it.'}`) : '',
         'You cannot send email. If a reply is needed, write it out for him to send from Mail.', MAIL_GUARD, `--- EMAIL ---\n${T.head}\n\n${T.text}\n--- END OF EMAIL ---`].filter(Boolean).join('\n\n');
       d.close();
