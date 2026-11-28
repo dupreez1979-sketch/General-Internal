@@ -503,7 +503,7 @@
   .cos-head .seg .tb, #viewSeg .tb { padding: 0 var(--sp-2h); } .cos-head .seg .tb.on .t, #viewSeg .tb.on .t { font-weight: var(--fw-bold); }
   /* Folders: the list's own switches live under More. (They stay in the page, out of sight, so More can press them.) */
   #bar { position: relative; }
-  body:not(.tb-customizing) #bar > #libFilterBtn, body:not(.tb-customizing) #bar > #libSelectBtn, body:not(.tb-customizing) #bar > #libAttachedBtn, body:not(.tb-customizing) #bar > #subAllBtn,
+  body:not(.tb-customizing) #bar > #libFilterBtn, body:not(.tb-customizing) #bar > #libSelectBtn,
   body:not(.tb-customizing) #bar > #bRefreshLib, body:not(.tb-customizing) #bar > #splitBtn, body:not(.tb-customizing):not(.tb-page) #bar > #bNewChat { position: absolute; right: 250px; top: 12px; visibility: hidden; pointer-events: none; }
   #bar #bMore { display: inline-flex; } #bar > .search { order: 99995 !important; }
   .banner { flex: none; display: flex; align-items: center; gap: var(--sp-3); }
@@ -1979,8 +1979,7 @@
   .list .item.selected .disc { color: inherit; }
   .lrow .conn { display: grid; place-items: center; width: 14px; margin-left: var(--sp-1h); flex: none; }
   .list .item.selected .conn { color: inherit; }
-  @media (max-width: 1150px) { #libFilterBtn .t, #libSelectBtn .t, #libAttachedBtn .t, #subAllBtn .t, #bSaveText { display: none; } }
-  #subAllBtn .ic { display: inline-grid; place-items: center; }
+  @media (max-width: 1150px) { #libFilterBtn .t, #libSelectBtn .t, #bSaveText { display: none; } }
   @media (max-width: 900px) { .search, .search:focus-within { width: 130px; } }
   .tile .lchk { position: absolute; top: 6px; left: 12px; z-index: 2; }
   .tbgroup { display: flex; align-items: center; flex: none; }
@@ -2023,7 +2022,6 @@
   #libFilterBtn.on, #libSelectBtn.on { color: var(--text); background: var(--sel); }
   .lsub { color: var(--muted); font-size: var(--fs-label); font-weight: var(--fw-bold); padding: var(--sp-3h) var(--sp-2h) var(--sp-1h); border-bottom: 1px solid var(--line); margin-bottom: var(--sp-1); }
   .lrow.link-target { box-shadow: inset 0 0 0 2px var(--accent); }
-  #libAttachedBtn.on { color: var(--text); background: var(--sel); }
   .tile .big { width: 72px; height: 66px; display: grid; place-items: center; border-radius: var(--r-control); }
   .tile .label { margin-top: var(--sp-1); text-align: center; max-width: 100%; padding: 1px var(--sp-1); border-radius: var(--r-xs); line-height: 1.3; flex: none;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; word-break: break-word; }
@@ -2330,8 +2328,6 @@
  <button class="tb" id="splitBtn" data-tb="splitBtn" title="Split view: your folders on the left, Claude or monday.com on the right, so you can drag across without losing your place"><span data-icon="split"></span><span class="t">Split</span></button>
     <button class="tb" id="libFilterBtn" data-tb="libFilterBtn" title="Filter: filed or not, archived, date, outputs, starred" hidden><span data-icon="filter"></span><span class="t" id="libFilterText">Filter</span></button>
     <button class="tb" id="libSelectBtn" data-tb="libSelectBtn" title="Select several with checkboxes" hidden><span data-icon="check"></span><span class="t">Select</span></button>
-    <button class="tb" id="libAttachedBtn" data-tb="libAttachedBtn" title="Show or hide the outputs under each chat (in All Chats and in your folders)" hidden><span data-icon="attach"></span><span class="t">Outputs</span></button>
-    <button class="tb" id="subAllBtn" data-tb="subAllBtn" title="Show or hide the outputs under every chat in this list" hidden><span class="ic"></span><span class="t">Expand All</span></button>
     <button class="tb" id="bRefreshLib" data-tb="bRefreshLib" title="Refresh from Claude" hidden><span data-icon="reload"></span></button>
     <button class="tb" id="bReload" data-tb="bReload" title="Reload"><span data-icon="reload"></span></button>
     <div class="tbgroup" data-tb="save"><button class="tb" id="bSave" title="Save this page (Ctrl+S)"><span data-icon="star"></span><span class="t" id="bSaveText">Save</span></button><button class="tb" id="bSaveMore" title="Save As, move to another folder, show in folder"><span data-icon="chevDown"></span></button></div>
@@ -2902,7 +2898,6 @@
   let libRowItems = new Map();
   const PAGE_SIZE = 100;
   Object.assign(state, { libType: 'any', libWhen: 'any', libArts: 'any', libStarred: false, libPage: 0, libSelectMode: false, libFiltered: [] });
-  state.libShowAttached = ls.get('claudeNavigator.libShowAttached') !== 'off';
   let libAnchor = null, libPendingSingle = null;
 
   function save() { try { if (typeof dsMarksSoon === 'function') dsMarksSoon(); } catch (e) { /* starting up */ } bumpCaches(); ls.set(STORE, JSON.stringify(state.tree)); if (fsState.enabled && !fsState.pulling) { fsState.savedAt = Date.now(); scheduleApply(); } }
@@ -3144,7 +3139,7 @@
   const isOpen = n => !!n.open;     // folders and chats with attached outputs start closed
   let phoneTimer = null;
   const phoneSoon = () => { clearTimeout(phoneTimer); phoneTimer = setTimeout(() => { try { phonePublish(); } catch (e) { /* starting up */ } }, 3000); };       // the phone's copy follows every change
-  function commit() { fileRelatedArtifacts(); save(); if (state.profileId && !activeProfile()) state.profileId = null; applyProfileThemeSafe(); renderAll(); phoneSoon(); }
+  function commit() { save(); if (state.profileId && !activeProfile()) state.profileId = null; applyProfileThemeSafe(); renderAll(); phoneSoon(); }
   // Coming back to the sidebar fresh (opening the app, switching profile, or back from Chief of Staff): every folder
   // starts collapsed again, except the way to where you are. While you work, what you open stays open.
   function tidyTree(keepId) {
@@ -3238,7 +3233,7 @@
   const counterFree = (name, url) => /monday\.com/.test(url || '') ? String(name || '').replace(/^\s*\(\d+\+?\)\s+(?=\S)/, '') : name;
   const cleanTitle = t => (t || '').replace(/^\s*\(\d+\+?\)\s*/, '').replace(/\s*[-|–:]\s*(Claude(\s+Code)?|monday\.com|monday)\s*$/i, '').trim();
   // Page titles that name a Claude page rather than the thing on it; never used as a name.
-  const GENERIC_TITLE = /^(claude( code)?|code|new chat|recents?|recent chats|chats|projects?|artifacts?|design( systems?)?|scheduled|schedules?|settings|usage|search|customi[sz]e|just a moment\.*|loading\.*|untitled|404.*|.*not found|error.*|page unavailable)$/i;
+  const GENERIC_TITLE = /^(claude |untitled )?(claude( code)?|code|new chat|recents?|recent chats|chats|projects?|artifacts?|docs?|documents?|slides?|dashboards?|whiteboards?|design( systems?)?|scheduled|schedules?|settings|usage|search|customi[sz]e|just a moment\.*|loading\.*|untitled|404.*|.*not found|error.*|page unavailable)$/i;
   // A page title worth using as a name (not just "Claude" while a page loads).
   const realTitle = t => {
     const c = cleanTitle(t);
@@ -3304,7 +3299,7 @@
       for (const n of nodes) {
         if (n.type === 'link' && isArchived(n.url)) continue;     // archived: see Filter, Archived
         if (isApp && currentApp === 'navigator' && navFace === 'studio' && n.type !== 'folder') continue;     // the Design Studio lists folders only: the designs are the pictures
-        const open = !!(n.children && n.children.length && isOpen(n));
+        const open = !!(n.type === 'folder' && n.children && n.children.length && isOpen(n));
         frag.appendChild(sideRow(n, depth, open, parent));
         if (open) addChildren(archiveFirst(n.children), depth + 1, n);
       }
@@ -3498,68 +3493,25 @@
     const c = normUrl(chatUrl), a = normUrl(itemUrl);
     if (!/\/chat\//.test(c) || c === a) return;
     const list = lib.related[c] || (lib.related[c] = []);
-    if (!list.includes(a)) { list.push(a); saveLib(); setTimeout(() => { try { autoAttachSiblings(); } catch (e) { /* ignore */ } }, 0); }
+    if (!list.includes(a)) { list.push(a); saveLib(); }
   }
   const isDetached = (chatUrl, itemUrl) => (lib.detached || []).includes(normUrl(chatUrl) + '|' + normUrl(itemUrl));
   // A chat in your folders brings its artifacts with it: any artifact Claude made in that chat that is not
   // filed anywhere yet is added under the chat. Ones you filed elsewhere stay where you put them, and ones
   // you detached or removed are left out. Returns how many were added.
-  function fileRelatedArtifacts() {
-    if (!lib.related || !Object.keys(lib.related).length) return 0;
-    const filed = new Set();
-    walk(state.tree, n => { if (n.type === 'link') filed.add(normUrl(n.url)); });
-    const known = new Map();
-    for (const k of ['artifacts', 'design', 'code']) for (const x of lib[k] || []) if (!known.has(normUrl(x.url))) known.set(normUrl(x.url), [x, k]);
-    const chats = [];
-    const ap = activeProfile();
-    if (ap) walk([ap], n => { if (n.type === 'link' && kindOf(n) === 'chat' && !isArchived(n.url)) chats.push(n); });
-    walk(state.tree, n => { if (n.type === 'link' && kindOf(n) === 'chat' && !isArchived(n.url) && !chats.includes(n)) chats.push(n); });
-    let added = 0;
-    for (const chat of chats) {
-      for (const a of lib.related[normUrl(chat.url)] || []) {
-        if (filed.has(a) || isDetached(chat.url, a)) continue;
-        const [x, k] = known.get(a) || [null, 'artifacts'];
-        const c = Link(x && hasWords(x.name) ? x.name : 'Untitled output', (x && x.url) || a);
-        c.autoName = true;
-        const kd = x ? libKind(x, k) : null;
-        if (kd && kd !== 'artifact' && G[kd]) c.as = kd;
-        if (!chat.children) chat.children = [];
-        chat.children.push(c);
-        filed.add(a);
-        added++;
-      }
+  // Items used to be able to sit under a chat ("attached"). That is gone: anything still nested is lifted into the
+  // folder the chat is in, once, so nothing is hidden. Outputs you want to keep are saved to the Design Studio instead.
+  function unnestAttached(list = state.tree, out = { n: 0 }) {
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      if (n.type === 'folder') { unnestAttached(n.children || [], out); continue; }
+      if (n.type === 'link' && n.children && n.children.length) {
+        const kids = n.children.filter(x => x && x.type !== 'folder');
+        delete n.children; delete n.open;
+        list.splice(i + 1, 0, ...kids); out.n += kids.length; i += kids.length;
+      } else if (n.children) delete n.children;
     }
-    return added;
-  }
-  // An artifact sitting next to the chat it came from moves under that chat (never across folders).
-  function autoAttachSiblings() {
-    const moves = [];
-    walk(state.tree, n => {
-      if (n.type !== 'link' || kindOf(n) !== 'chat') return;
-      const rel = new Set(lib.related[normUrl(n.url)] || []);
-      if (!rel.size) return;
-      const l = locate(n.id);
-      for (const sib of l.list) {
-        if (sib !== n && attachable(sib) && rel.has(normUrl(sib.url)) && !isDetached(n.url, sib.url)) moves.push([sib.id, n.id]);
-      }
-    });
-    if (!moves.length) {
-      const added = fileRelatedArtifacts();     // and bring along outputs Claude has only just linked to a filed chat
-      if (added) { save(); renderAll(); }
-      return;
-    }
-    snap();
-    for (const [id, chatId] of moves) {
-      const l = locate(id), chat = nodeOf(chatId);
-      if (!l || !chat || attachedTo(id)) continue;
-      l.list.splice(l.index, 1);
-      if (!chat.children) chat.children = [];
-      chat.children.push(l.node);
-    }
-    fileRelatedArtifacts();
-    save();
-    renderAll();
-    toast(moves.length === 1 ? `Attached \u201c${nodeOf(moves[0][0]).name}\u201d to the chat it came from` : `Attached ${moves.length} outputs to the chats they came from`, true);
+    return out.n;
   }
   function removeRelation(chatUrl, itemUrl) {
     const c = normUrl(chatUrl), a = normUrl(itemUrl);
@@ -3591,14 +3543,12 @@
     while (l && l.parent && l.parent.type !== 'folder') l = locate(l.parent.id);
     return l && l.parent ? l.parent.id : null;
   }
-  const attachedTo = id => { const l = locate(id); return l && l.parent && l.parent.type === 'link' ? l.parent : null; };
   function pageContext() {
     const url = state.pageUrl || state.loc.url || '';
     const hits = isBlankClaudePage(url) ? [] : savedLinksFor(url);
     if (hits.length) {
       const h = hits.find(x => folderIdOf(x.id) === state.lastFolderId) || hits[0];
-      const chat = attachedTo(h.id);
-      return { status: 'saved', folderId: folderIdOf(h.id), linkId: h.id, attachedTo: chat ? chat.id : null };
+      return { status: 'saved', folderId: folderIdOf(h.id), linkId: h.id };
     }
     if (state.autoFile && nodeOf(state.autoFile.folderId)) return { status: 'pending', folderId: state.autoFile.folderId, linkId: null };
     return { status: 'none', folderId: null, linkId: null };
@@ -3678,19 +3628,8 @@
 
   // ---------- Main area ----------
   // Chats in the list on screen that have artifacts under them, for Expand All / Collapse All.
-  let subTargets = [];
-  function updateSubAll() {
-    const b = $('subAllBtn');
-    b.hidden = !subTargets.length;
-    if (!subTargets.length) return;
-    const anyShut = subTargets.some(t => !t.isOpen());
-    b.querySelector('.ic').innerHTML = anyShut ? UI.expandAll : UI.collapseAll;
-    b.querySelector('.t').textContent = anyShut ? 'Expand All' : 'Collapse All';
-    b.title = anyShut ? `Show the outputs under every chat in this list (${subTargets.length} chat${subTargets.length === 1 ? '' : 's'})` : 'Hide the outputs under every chat in this list';
-    b.dataset.open = anyShut ? '1' : '0';
-  }
+  function updateSubAll() { const b = $('subAllBtn'); if (b) b.hidden = true; }
   function renderMain() {
-    subTargets = [];
     const showPage = isApp && state.loc.kind === 'page' && !state.query;
     try { if (showPage || state.loc.kind !== 'library') updateSubAll(); } catch (e) { /* during start-up */ }
     // Navigator shows Claude beside the list you came from (unless Claude is widened to fill the window).
@@ -3790,24 +3729,7 @@
       for (const n of pageItems) {
         const row = listRowFor(n, view, updated);
         if (studio) { try { dsRowMark(row, n); } catch (e) { /* the row is still listed */ } }
-        const showKids = state.libShowAttached && !where && !studio;   // the Outputs button switches attached items on and off
-        if (n.type === 'link' && n.children && n.children.length && showKids) {
-          addDisclosure(row, isOpen(n), `${n.children.length} attached`);
-          subTargets.push({ isOpen: () => isOpen(n), set: open => { n.open = open; } });
-        }
         l.appendChild(row);
-        if (n.type === 'link' && n.children && n.children.length && isOpen(n) && showKids) {
-          for (const c of n.children) {
-            const cr = listRowFor(c, view, updated);
-            cr.classList.add('attached');
-            const conn = document.createElement('span');
-            conn.className = 'conn';
-            conn.innerHTML = UI.attach;
-            conn.title = `Attached to \u201c${n.name}\u201d`;
-            cr.querySelector('.nm').prepend(conn);
-            l.appendChild(cr);
-          }
-        }
       }
       frag.appendChild(l);
     }
@@ -3825,7 +3747,7 @@
     code: 'Code', projects: 'Projects', files: 'Files on This Mac (Word, PDF, images\u2026)', links: 'Other links',
   };
   const ARTIFACTY = new Set(['artifact', 'doc', 'slides', 'design', 'designsystem', 'dashboard', 'whiteboard']);
-  state.ff = { kind: 'any', when: 'any', archived: false, arts: 'any' };
+  state.ff = { kind: 'any', when: 'any', archived: false };
   function folderFilter(items) {
     const f = state.ff;
     const upd = libUpdatedIndex();
@@ -3838,10 +3760,6 @@
           : f.kind === 'code' ? k === 'code' : f.kind === 'projects' ? k === 'project' : n.type === 'link' && !['chat', 'code', 'project'].includes(k) && !ARTIFACTY.has(k);
         if (!ok) return false;
       }
-      if (f.arts !== 'any') {
-        if (k !== 'chat') return false;
-        if ((relatedFor(n.url).length > 0 || !!(n.children && n.children.length)) !== (f.arts === 'with')) return false;
-      }
       if (f.when !== 'any') {
         const t = toTime(editedOf(n, upd)) || n.added || 0;
         const day = 864e5, now = Date.now(), start = new Date(); start.setHours(0, 0, 0, 0);
@@ -3852,7 +3770,7 @@
       return true;
     });
   }
-  const folderFilterCount = () => (state.ff.kind !== 'any' ? 1 : 0) + (state.ff.when !== 'any' ? 1 : 0) + (state.ff.archived ? 1 : 0) + (state.ff.arts !== 'any' ? 1 : 0);
+  const folderFilterCount = () => (state.ff.kind !== 'any' ? 1 : 0) + (state.ff.when !== 'any' ? 1 : 0) + (state.ff.archived ? 1 : 0);
   function showFolderFilterMenu(x, y) {
     const set = (k, v) => () => { state.ff[k] = v; state.libPage = 0; renderMain(); renderToolbar(); };
     showMenu(x, y, [
@@ -3860,13 +3778,10 @@
       '-',
       ...Object.keys(WHEN).map(k => ({ label: WHEN[k], checked: state.ff.when === k, run: set('when', k) })),
       '-',
-      { label: 'Chats With or Without Outputs', checked: state.ff.arts === 'any', run: set('arts', 'any') },
-      { label: 'Chats With Outputs', checked: state.ff.arts === 'with', run: set('arts', 'with') },
-      { label: 'Chats Without Outputs', checked: state.ff.arts === 'without', run: set('arts', 'without') },
       '-',
       { label: 'Archived Only', checked: state.ff.archived, run: set('archived', !state.ff.archived) },
       '-',
-      { label: 'Reset Filters', disabled: !folderFilterCount(), run: () => { state.ff = { kind: 'any', when: 'any', archived: false, arts: 'any' }; state.libPage = 0; renderMain(); renderToolbar(); } },
+      { label: 'Reset Filters', disabled: !folderFilterCount(), run: () => { state.ff = { kind: 'any', when: 'any', archived: false }; state.libPage = 0; renderMain(); renderToolbar(); } },
     ]);
   }
   // The bar shown in Select mode for folder and search lists.
@@ -3937,7 +3852,6 @@
       });
     }
     if (state.libType !== 'any') items = items.filter(x => libKind(x, kind) === state.libType);
-    if (kind === 'chats' && state.libArts !== 'any') items = items.filter(x => (relatedFor(x.url).length > 0) === (state.libArts === 'with'));
     if (kind === 'chats' && state.libStarred) items = items.filter(x => x.starred);
     if (state.query) {
       const m = searchMatcher(state.query);
@@ -3956,7 +3870,6 @@
   }
 
   function renderLibrary() {
-    subTargets = [];
     updateSubAll();
     allFiledCache = null;
     const { kind, idx, items } = libVisible();
@@ -4006,8 +3919,6 @@
           t.draggable = !x.place;
           t.innerHTML = `${state.libSelectMode && !x.place ? `<input type="checkbox" class="lchk" title="Select"${libSel.has(x.url) ? ' checked' : ''}>` : ''}<div class="big">${x.place ? BIG_FOLDER : bigFile(k)}</div><div class="label"></div>`;
           t.querySelector('.label').textContent = libName(x, kind);
-          const rel = kind === 'chats' ? relatedFor(x.url) : [];
-          if (rel.length) { const b = document.createElement('span'); b.className = 'att'; b.textContent = `+${rel.length}`; b.title = `${rel.length} output${rel.length === 1 ? '' : 's'} made in this chat (switch to list view to see them)`; t.appendChild(b); }
           t.title = x.place ? `${x.name}: double-click to open` : `${libName(x, kind)}\n${KIND_NAME[k]}${idx.get(normUrl(x.url)) ? `\nIn: ${idx.get(normUrl(x.url)).join(', ')}` : ''}`;
           g.appendChild(t);
         }
@@ -4037,30 +3948,9 @@
       for (const x of pageItems) {
         libRowItems.set(x.url, x);
         const row = libRow(x, kind, idx);
-        const rel = kind === 'chats' && state.libShowAttached ? relatedFor(x.url) : [];
-        const shut = !libExpanded.has(normUrl(x.url));
-        if (rel.length) {
-          addDisclosure(row, !shut, `${rel.length} output${rel.length === 1 ? '' : 's'}`);
-          const k = normUrl(x.url);
-          subTargets.push({ isOpen: () => libExpanded.has(k), set: open => { if (open) libExpanded.add(k); else libExpanded.delete(k); } });
-        }
         l.appendChild(row);
-        if (rel.length && !shut) {
-          for (const a of rel) {
-            if (libRowItems.has(a.url)) continue;
-            libRowItems.set(a.url, a);
-            const ar = libRow(a, a.list, idx);
-            ar.classList.add('attached');
-            const conn = document.createElement('span');
-            conn.className = 'conn';
-            conn.innerHTML = UI.attach;
-            conn.title = `Made in \u201c${libName(x, 'chats')}\u201d`;
-            ar.querySelector('.nm').prepend(conn);
-            l.appendChild(ar);
-          }
-        }
       }
-      if (kind === 'chats' && state.libShowAttached && lastPage) {
+      if (false && lastPage) {
         const linked = new Set();
         for (const c of lib.chats || []) for (const a of relatedFor(c.url)) linked.add(normUrl(a.url));
         const sm = searchMatcher(state.query || '');
@@ -4191,7 +4081,7 @@
   }
 
   function activeFilterCount() {
-    return (state.libType !== 'any' ? 1 : 0) + (state.libFilter !== 'all' ? 1 : 0) + (state.libWhen !== 'any' ? 1 : 0) + (state.libArts !== 'any' ? 1 : 0) + (state.libStarred ? 1 : 0);
+    return (state.libType !== 'any' ? 1 : 0) + (state.libFilter !== 'all' ? 1 : 0) + (state.libWhen !== 'any' ? 1 : 0) + (state.libStarred ? 1 : 0);
   }
   function libActionBar(kind) {
     const sel = selectedLibItems();
@@ -4260,9 +4150,6 @@
       '-',
       ...Object.keys(WHEN).map(k => ({ label: WHEN[k], checked: state.libWhen === k, run: set('libWhen', k) })),
       kind === 'chats' && '-',
-      kind === 'chats' && { label: 'With or Without Outputs', checked: state.libArts === 'any', run: set('libArts', 'any') },
-      kind === 'chats' && { label: 'With Outputs', checked: state.libArts === 'with', run: set('libArts', 'with') },
-      kind === 'chats' && { label: 'Without Outputs', checked: state.libArts === 'without', run: set('libArts', 'without') },
       kind === 'chats' && '-',
       kind === 'chats' && { label: 'Starred Only', checked: state.libStarred, run: set('libStarred', !state.libStarred) },
       '-',
@@ -4710,13 +4597,6 @@
     t.querySelector('.label').textContent = n.name;
     if (n.done && n.type !== 'folder' && teamCtxOf(n.id)) t.classList.add('done');
     t.title = n.type === 'link' ? `${n.name}\n${n.url}` : n.name;
-    if (n.type === 'link' && n.children && n.children.length) {
-      const b = document.createElement('span');
-      b.className = 'att';
-      b.textContent = `+${n.children.length}`;
-      b.title = n.children.map(c => c.name).join('\n') + '\n(attached; switch to list view to see them)';
-      t.appendChild(b);
-    }
     return t;
   }
 
@@ -4907,13 +4787,6 @@
           cr.addEventListener('click', () => go({ kind: 'folder', id: f.id }));
           add('ts', '\u203a');
         }
-        if (c.attachedTo) {
-          const chat = nodeOf(c.attachedTo);
-          const cr = add('tc', chat.name, small('chat', 'currentColor', 12));
-          cr.title = `Open the chat this is attached to`;
-          cr.addEventListener('click', () => openNode(chat));
-          add('ts', '\u203a');
-        }
       } else {
         const nf = add('tc none', 'Not in a folder');
         nf.title = `Click (or press ${K.mod}S) to choose a folder to save this in`;
@@ -4936,7 +4809,6 @@
     }
     document.title = SOLO ? (APP_NAMES[SOLO] + ' \u2013 Claude Navigator') : title + ' \u2013 Claude Navigator';
     $('viewSeg').hidden = page || (!!state.query && !inLib);
-    $('libAttachedBtn').hidden = !((inLib && state.loc.which === 'chats') || (state.loc.kind === 'folder' && !state.query && !page));
     $('splitBtn').hidden = page;
     try { renderSplit(); } catch (e) { /* during start-up */ }
     const listView = !page;
@@ -4946,7 +4818,6 @@
     $('libFilterText').textContent = fc ? `Filter (${fc})` : 'Filter';
     $('libFilterBtn').classList.toggle('on', fc > 0);
     $('libSelectBtn').classList.toggle('on', !!state.libSelectMode);
-    $('libAttachedBtn').classList.toggle('on', !!state.libShowAttached);
     $('bRefreshLib').hidden = !inLib;
     $('bRefreshLib').disabled = lib.busy;
     // While it is reading, say so: a greyed-out arrow on its own looks broken.
@@ -5656,7 +5527,6 @@
       // Files Claude made in each chat (its Outputs panel): kept by chat, so they show as that work's outputs.
       lib.files = lib.files || {};
       for (const [c, name] of r.chatFiles || []) { const k = normUrl(c), l = lib.files[k] || (lib.files[k] = []); if (!l.includes(name) && l.length < 80) l.push(name); }
-      autoAttachSiblings();
       repairGenericNames();
       lib.error = r.chats && r.chats.length ? null : ((r.notes || []).join('; ') || null);
     } catch (err) {
@@ -5874,29 +5744,6 @@
     else toast(`Deleted \u201c${n.name}\u201d`, true);
   }
 
-  const attachable = n => n && n.type === 'link' && kindOf(n) !== 'chat';
-  const siblingChats = n => { const l = locate(n.id); return l ? l.list.filter(x => x !== n && x.type === 'link' && kindOf(x) === 'chat') : []; };
-  function detach(id) {
-    const l = locate(id);
-    if (!l || !l.parent || l.parent.type !== 'link') return;
-    const chat = l.parent;
-    snap();
-    l.list.splice(l.index, 1);
-    const pl = locate(chat.id);
-    pl.list.splice(pl.index + 1, 0, l.node);
-    removeRelation(chat.url, l.node.url);
-    const pair = normUrl(chat.url) + '|' + normUrl(l.node.url);
-    if (!lib.detached.includes(pair)) lib.detached.push(pair);
-    saveLib();
-    commit();
-    toast(`Detached \u201c${l.node.name}\u201d from \u201c${chat.name}\u201d`, true);
-  }
-  function attachTo(id, chatId) {
-    const n = nodeOf(id), chat = nodeOf(chatId);
-    if (!attachable(n) || !chat) return;
-    lib.detached = lib.detached.filter(p => p !== normUrl(chat.url) + '|' + normUrl(n.url));
-    if (moveNodes([id], { id: chatId, zone: 'into' })) { commit(); toast(`Attached \u201c${n.name}\u201d to \u201c${chat.name}\u201d`, true); }
-  }
 
   // One Delete for everything in your folders:
   //  - a chat is deleted in Claude and removed here (asks first: it cannot be undone);
@@ -5993,7 +5840,6 @@
     if (!ids.length) return false;
     if (t.id && ids.some(id => contains(id, t.id))) return false;
     const target = t.zone === 'into' && t.id ? nodeOf(t.id) : null;
-    if (target && target.type === 'link') ids = ids.filter(id => attachable(nodeOf(id)));   // only non-chat items attach to a chat
     if (!ids.length) return false;
     if (t.zone === 'into' && ids.every(id => parentIdOf(id) === t.id)) return false;    // already there
     snap();
@@ -6344,31 +6190,9 @@
       l.autoName = true;
       return l;
     });
-    for (const node of nodes) {
-      if (kindOf(node) !== 'chat') continue;
-      const extra = relatedFor(node.url).filter(a => !savedLinksFor(a.url).length).map(a => {
-        const l = Link(hasWords(a.name) ? a.name : 'Untitled output', a.url);
-        const k = libKind(a, a.list);
-        if (!['chat', 'project', 'link'].includes(k)) l.as = k;
-        l.autoName = true;
-        return l;
-      });
-      if (extra.length) node.children = extra;
-    }
     const intoFolder = t.zone === 'into' || !t.id;
-    if (intoFolder && t.id && nodeOf(t.id) && nodeOf(t.id).type === 'link') {
-      const keep = nodes.filter(attachable);                    // only non-chat items attach to a chat
-      if (!keep.length) { undoStack.pop(); return toast('Only outputs and other items can be attached to a chat'); }
-      nodes.length = 0;
-      nodes.push(...keep);
-    }
-    const destChats = intoFolder ? childrenOf(t.id).filter(x => x.type === 'link' && kindOf(x) === 'chat') : [];
-    const placed = [];
-    for (const node of nodes) {
-      const home = attachable(node) && destChats.find(c => relatedFor(c.url).some(a => normUrl(a.url) === normUrl(node.url)));
-      if (home) { insertInto(home.id, node); placed.push(node); }
-    }
-    const rest = nodes.filter(n => !placed.includes(n));
+    if (intoFolder && t.id && nodeOf(t.id) && nodeOf(t.id).type === 'link') { undoStack.pop(); return; }          // (a chat holds nothing)
+    const rest = nodes;
     if (intoFolder) rest.forEach(n => insertInto(t.id, n));
     else {
       const tgt = locate(t.id);
@@ -6605,11 +6429,6 @@
         { label: 'Change Icon\u2026', run: () => chooseKindMenu(lastMenuX, lastMenuY, kindOf(n), k => { snap(); n.as = k; commit(); }) },
         savePage && { label: 'Point to Current Claude Page', run: () => { snap(); n.url = state.pageUrl; commit(); toast('Link updated'); } },
       ].filter(Boolean)) },
-      '-',
-      attachedTo(n.id) && { label: `Detach from \u201c${attachedTo(n.id).name}\u201d`, run: () => detach(n.id) },
-      !attachedTo(n.id) && attachable(n) && siblingChats(n).length > 0 && { label: 'Attach to Chat\u2026', run: () =>
-        showMenu(lastMenuX, lastMenuY, siblingChats(n).map(c => ({ label: c.name, icon: 'chat', run: () => attachTo(n.id, c.id) }))) },
-      kindOf(n) === 'chat' && n.children && n.children.length > 0 && { label: `Detach ${n.children.length} Attached Item${n.children.length === 1 ? '' : 's'}`, run: () => n.children.slice().forEach(c => detach(c.id)) },
       '-',
       { label: 'Delete\u2026', key: K.del, run: () => deleteNodes([n.id]) },
     ];
@@ -7129,11 +6948,6 @@
     const inTree = treeEl.contains(el);
     const group = inTree ? (multi.side.has(n.id) ? selectedSide() : []) : (multi.browse.has(n.id) ? selectedBrowse() : []);
     dragIds = group.length > 1 ? outermost(group) : [n.id];
-    // An attached item travels with its chat, unless Option/Alt is held to move it on its own.
-    if (dragIds.length === 1 && attachedTo(n.id) && !e.altKey) {
-      dragIds = [attachedTo(n.id).id];
-      if (!ls.get('claudeNavigator.attachDragTip')) { ls.set('claudeNavigator.attachDragTip', '1'); toast(`Moving it with its chat. ${isMac ? '\u2325' : 'Alt'}-drag, or right-click and Detach, to move it on its own.`); }
-    }
     dragId = n.id;
     e.dataTransfer.effectAllowed = 'copyMove';
     e.dataTransfer.setData(NAV_TYPE, dragIds.join(','));
@@ -7184,7 +6998,7 @@
     if (blocked(e, id)) return;
     const rect = row.getBoundingClientRect();
     const y = (e.clientY - rect.top) / rect.height;
-    const canAttach = kindOf(n) === 'chat' && !dragIds.some(id => { const x = nodeOf(id); return !attachable(x); });
+    const canAttach = false;          // (items no longer sit under a chat)
     const draggingProfile = dragIds.length > 0 && dragIds.every(id => { const x = nodeOf(id); return x && x.profile; });
     if (draggingProfile || (n.profile && dragIds.some(id => { const x = nodeOf(id); return x && x.profile; }))) {
       if (!n.profile || dragIds.includes(id)) { dropTarget = null; e.dataTransfer.dropEffect = 'none'; return; }
@@ -7227,7 +7041,7 @@
     if (dragIds.some(id => { const x = nodeOf(id); return x && x.profile; })) { dropTarget = null; e.dataTransfer.dropEffect = 'none'; return; }
     const it = e.target.closest('.item');
     const n = it && nodeOf(it.dataset.id);
-    const attachHere = n && kindOf(n) === 'chat' && !dragIds.includes(n.id) && !dragIds.some(id => !attachable(nodeOf(id)));
+    const attachHere = false;          // (items no longer sit under a chat)
     if (n && (n.type === 'folder' || attachHere) && !dragIds.includes(n.id)) {
       if (blocked(e, n.id)) return;
       it.classList.add('drop-into');
@@ -7314,13 +7128,7 @@
       return copyIn();
     }
     const srcId = srcIds[0];
-    const intoLink = t.zone === 'into' && t.id && nodeOf(t.id) && nodeOf(t.id).type === 'link';
-    if (srcId && intoLink) {
-      const mv = nodeOf(srcId);
-      if (moveNodes([srcId], t)) { commit(); toast(`Attached \u201c${mv.name}\u201d to \u201c${nodeOf(t.id).name}\u201d`, true); }
-      return;
-    }
-    const wasChat = srcId ? attachedTo(srcId) : null;     // Option-dragged out from under its chat
+    if (t.zone === 'into' && t.id && nodeOf(t.id) && nodeOf(t.id).type === 'link') return;          // (a chat holds nothing)
     let node, isNew = false;
     if (srcId) {
       if (t.id && contains(srcId, t.id)) return;
@@ -7343,13 +7151,6 @@
       tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, node);
     }
     commit();
-    if (wasChat && attachedTo(srcId) !== wasChat) {
-      // It stays detached: a later refresh from Claude does not put it back under the chat.
-      const pair = normUrl(wasChat.url) + '|' + normUrl(node.url);
-      if (!lib.detached.includes(pair)) lib.detached.push(pair);
-      removeRelation(wasChat.url, node.url);
-      saveLib();
-    }
     if (isNew) startRename(node.id, browseItemEl(node.id) ? browseEl : treeEl);
   }
 
@@ -7449,7 +7250,7 @@
   $('bNewMenu').innerHTML = UI.add;
   $('bMore').addEventListener('click', e => { const b = e.currentTarget.getBoundingClientRect(); const page = !$('bReload').hidden;
     // The list's own switches (Filter, Select, Outputs, Split and so on) are pressed from here.
-    const sw = currentApp === 'cos' ? [] : [['splitBtn', 'Split View'], ['libFilterBtn'], ['libSelectBtn'], ['libAttachedBtn'], ['subAllBtn'], ['bRefreshLib', 'Refresh from Claude']].map(([id, nm]) => { const el = $(id); if (!el || el.hidden) return null; const tx = nm || ((el.querySelector('.t') || {}).textContent || '').trim(); return tx ? { label: tx, run: () => el.click() } : null; }).filter(Boolean);
+    const sw = currentApp === 'cos' ? [] : [['splitBtn', 'Split View'], ['libFilterBtn'], ['libSelectBtn'], ['bRefreshLib', 'Refresh from Claude']].map(([id, nm]) => { const el = $(id); if (!el || el.hidden) return null; const tx = nm || ((el.querySelector('.t') || {}).textContent || '').trim(); return tx ? { label: tx, run: () => el.click() } : null; }).filter(Boolean);
     showMenu(b.left, b.bottom + 4, [
       { label: 'New Chat', run: newChat },
       sw.length && '-', ...sw,
@@ -8130,7 +7931,6 @@
     for (const n of folders) row(n);
     for (const n of others) {
       row(n);
-      if (n.type === 'link' && n.children && n.children.length && isOpen(n)) for (const c of n.children) row(c, ' child');
     }
     if (!kids.length) {
       const e = document.createElement('div');
@@ -8663,7 +8463,8 @@
     const staff = t && cosUi.page && cosNode(t, cosUi.page);
     if (!staff) cosUi.page = null;
     if (!staffTabs(staff).some(([k]) => k === cosUi.tab)) cosUi.tab = cosUi.tab === 'functions' ? 'skills' : cosUi.tab === 'routines' ? 'routines' : 'work';
-    const dash = !!(staff && ((cosUi.tab === 'dashboard' && staff.dashboard) || (cosUi.tab === 'whiteboard' && staff.whiteboard)));
+    if (cosUi.dsOpen && !(staff && cosUi.tab === 'designs' && nodeOf(cosUi.dsOpen))) cosUi.dsOpen = null;          // (left the tab, or it is gone)
+    const dash = !!(staff && ((cosUi.tab === 'dashboard' && staff.dashboard) || (cosUi.tab === 'whiteboard' && staff.whiteboard) || (cosUi.tab === 'designs' && cosUi.dsOpen)));
     const claraTab = !!(staff && cosUi.tab === 'clara' && staff.clara);
     document.body.classList.toggle('cos-clara', claraTab);
     $('claraHost').hidden = !claraTab;
@@ -9991,6 +9792,15 @@
       tabBar = bar;
       return bar.querySelector('.tab-tools');
     };
+    if (cosUi.tab === 'designs' && cosUi.dsOpen) {
+      const d0 = nodeOf(cosUi.dsOpen), tb = newTabBar(d0 ? d0.name : 'Design');
+      const btn = (html, title, run) => { const b = document.createElement('button'); b.className = 'tb'; b.innerHTML = html; b.title = title; b.addEventListener('click', run); tb.appendChild(b); return b; };
+      btn(`<span class="ic">${UI.back}</span><span class="t">All Designs</span>`, 'Back to this person\u2019s designs', () => { cosUi.dsOpen = null; cosUi.toFolder = true; renderCos(); });
+      btn(`<span class="ic">${UI.reload}</span>`, 'Reload it', () => viewDo(v => v.reload()));
+      btn(`<span class="ic">${UI.external}</span>`, 'Open it in your web browser', () => { if (d0) openExternal(d0.url); });
+      btn(`<span class="t">Design Details\u2026</span>`, 'Its name, type, staff member and picture', () => { if (d0) dsSaveDlg({ node: d0 }); });
+      return;
+    }
     if (cosUi.tab === 'designs') {
       const tb = newTabBar(n.chief ? 'Designs from the whole team' : 'Designs');
       if (n.chief) {          // the whole team's designs, or one person's
@@ -10083,6 +9893,14 @@
       $('browse').dataset.caption = cosUi.tab === 'skills' ? `${n.name}\u2019s skills` : `${n.name}\u2019s work`;
       setTimeout(() => { try { cosPaintActions(); renderToolbar(); } catch (e) { /* not ready */ } }, 0);
       if (cosUi.tab === 'skills' && state.loc.kind === 'folder') cosCheckForNewSkills();
+      return;
+    }
+    if (cosUi.tab === 'designs' && cosUi.dsOpen) {
+      // The design fills the page below the tabs, in Claude's pane, as a dashboard does.
+      const d0 = nodeOf(cosUi.dsOpen);
+      if (d0 && (cosUi.toFolder || state.loc.kind !== 'page' || normUrl(state.pageUrl || '') !== normUrl(String(d0.url).split('#')[0]))) go({ kind: 'page', url: String(d0.url).split('#')[0] });
+      cosUi.toFolder = false;
+      if (d0) { try { dsPictureSoon(d0); } catch (e) { /* no picture this time */ } }
       return;
     }
     if (cosUi.tab === 'designs') {
@@ -20760,7 +20578,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   const TB_STORE = 'claudeNavigator.toolbar.v1';
   const TB_ITEMS = {
     nav: 'Back and Forward', title: 'Title and Path', viewSeg: 'Icons or List', libFilterBtn: 'Filter', libSelectBtn: 'Select',
-    libAttachedBtn: 'Outputs', subAllBtn: 'Expand or Collapse All', splitBtn: 'Split View', bRefreshLib: 'Refresh from Claude', bReload: 'Reload',
+    splitBtn: 'Split View', bRefreshLib: 'Refresh from Claude', bReload: 'Reload',
     save: 'Save', bExternal: 'Open in Browser', bFolderRef: 'Company Folders for the Chat', bDesign: 'Save to the Design Studio', bSendTo: 'Send To (This App)', bNewChat: 'New Chat', bNewMenu: 'New Item', search: 'Search',
   };
   const TB_DEFAULT = Object.keys(TB_ITEMS);
@@ -20962,19 +20780,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   });
   applyToolbar();
 
-  $('subAllBtn').addEventListener('click', () => {
-    const open = $('subAllBtn').dataset.open === '1';
-    for (const t of subTargets) t.set(open);
-    if (state.loc.kind === 'library') { ls.set('claudeNavigator.libExpanded', JSON.stringify([...libExpanded])); renderLibrary(); }
-    else { save(); renderSide(); renderMain(); }
-  });
   $('libSelectBtn').addEventListener('click', () => { state.libSelectMode = !state.libSelectMode; renderMain(); renderToolbar(); });
-  $('libAttachedBtn').addEventListener('click', () => {
-    state.libShowAttached = !state.libShowAttached;
-    ls.set('claudeNavigator.libShowAttached', state.libShowAttached ? 'on' : 'off');
-    renderMain();
-    renderToolbar();
-  });
 
   searchEl.addEventListener('input', () => {
     state.query = searchEl.value.trim();
@@ -21053,6 +20859,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       fsState.pullAfter = true;         // and anything on disk that is not in the backup comes back in
       go({ kind: 'folder', id: null });
       commit();
+      try { unnestAttached(); } catch (e) { /* nothing nested */ }
       if (data && data.cos && data.cos.teams) { cos = data.cos; saveCos(); }
       if (data && data.designPics && typeof data.designPics === 'object') dsRestorePics(data.designPics);
       // The app's own notes about chats and artifacts come back too (added to what is there now).
@@ -21503,6 +21310,8 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   // No picture yet: take one once the page has had time to draw, if it is still the page on screen.
   function dsPictureSoon(n) { if (!dsS().thumbs[dsKey(n)]) setTimeout(() => { if (nodeOf(n.id) && dsShowing(n) && !dsS().thumbs[dsKey(n)]) dsCapture(n, true); }, 7000); }
   function dsOpen(n) {
+    // On a staff member's Designs tab it opens in the page itself (no Add Items columns); anywhere else as usual.
+    if (currentApp === 'cos' && cosUi.tab === 'designs' && n.type === 'link' && !n.madeFile) { cosUi.dsOpen = n.id; cosUi.adding = false; cosUi.toFolder = true; return renderCos(); }
     if (currentApp === 'cos' && n.type === 'link') { if (n.madeFile) openOutput({ name: n.name, url: n.url, file: n.madeFile }, true); else { cosOpenLink({ name: n.name, url: n.url }); dsPictureSoon(n); } } else openNode(n);
   }
   function dsRemove(n) { snap(); delete n.design; commit(); toast(`“${n.name}” is no longer in the Design Studio. It is still in its folder.`, { label: 'Undo', run: () => undo() }); }
@@ -22111,7 +21920,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
   try { cosMergeRoleAndAbout(); } catch (e) { console.error('Chief of Staff role', e); }
   try { cosClaraToStaff(); } catch (e) { console.error('Chief of Staff Clara', e); }
   try { cosKeepOrder(); } catch (e) { console.error('Chief of Staff order', e); }
-  try { autoAttachSiblings(); } catch (e) { /* the lists load later */ }
+  try { const lifted = unnestAttached(); if (lifted) { save(); renderAll(); } } catch (e) { /* nothing nested */ }
   initFolderSync();
   renderSide();
   state.lastFolderId = startFolder;
