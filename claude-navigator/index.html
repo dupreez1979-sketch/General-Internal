@@ -5231,6 +5231,8 @@
     if (!nodeOf(a.folderId)) return;
     const link = addLink(a.folderId, realTitle(title), url, { autoName: true });
     if (a.kind !== 'chat' && a.kind !== 'project') { link.as = a.kind === 'artifactChat' ? 'artifact' : a.kind; save(); renderSide(); }
+    // Into a staff folder, an output goes under Working files: that folder is their work, not what it made.
+    try { const home = nodeOf(a.folderId); if (home && home.staffId && isOutputItem(link) && kindOf(link) !== 'designsystem') { const w = worksFolder(home); if (w) { home.children = (home.children || []).filter(x => x !== link); (w.children || (w.children = [])).push(link); save(); renderSide(); } } } catch (e) { /* it stays where it was put */ }
     if (a.linkMail) { try { linkAdd(a.linkMail.ref, Object.assign({ t: 'action', key: `node:${link.id}`, id: link.id, name: link.name }, a.linkMail.tie || {})); } catch (e) { /* the work is still there */ } }
     if (a.design) { link.design = dsMark(a.design.type, a.design.staff); save(); setTimeout(() => { try { if (nodeOf(link.id) && dsShowing(link)) dsCapture(link, true); dsRepaint(); } catch (e) { /* moved on */ } }, 9000); }
     toast(`Saved in ${nodeOf(a.folderId).name}`, true);
@@ -9814,7 +9816,7 @@
       if (k === 'dashboard') b.addEventListener('contextmenu', e => { e.preventDefault(); cosDashMenu(e.clientX, e.clientY, n); });
       if (k === 'whiteboard') b.addEventListener('contextmenu', e => { e.preventDefault(); cosBoardMenu(e.clientX, e.clientY, n); });
       const sk = skillsFolder(n);
-      const cnt = k === 'dashboard' || k === 'whiteboard' ? 0 : k === 'work' ? workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id)).length : k === 'skills' ? workItems(sk).filter(x => !inArchive(x.id)).length : k === 'designs' ? 0 : k === 'meetings' ? (gran.on ? granOpenCount(activeProfile()) : 0) : cosRoutines(n).filter(r => !r.paused).length;
+      const cnt = k === 'dashboard' || k === 'whiteboard' ? 0 : k === 'work' ? workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id) && !inWorks(x.id) && !isOutputItem(x)).length : k === 'skills' ? workItems(sk).filter(x => !inArchive(x.id)).length : k === 'designs' ? 0 : k === 'meetings' ? (gran.on ? granOpenCount(activeProfile()) : 0) : cosRoutines(n).filter(r => !r.paused).length;
       if (cnt) { const c = document.createElement('span'); c.className = 'n'; c.textContent = cnt; b.appendChild(c); }
       b.addEventListener('click', () => { cosUi.tab = k; cosUi.adding = false; cosUi.setupFor = null; cosUi.toFolder = true; renderCos(); });
       tabs.appendChild(b);
@@ -9979,7 +9981,7 @@
     try { paintEdges(); } catch (e) { /* starting up */ }
     if (!on) return;
     const f = staffFolder(n);
-    const items = workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id) && !isOutputItem(x));
+    const items = workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id) && !inWorks(x.id) && !isOutputItem(x));
     const upd = libUpdatedIndex();
     const sortBy = cosUi.actSort || 'added';
     const key = x => sortBy === 'name' ? (x.name || '').toLowerCase() : sortBy === 'edited' ? -toTime(editedOf(x, upd)) || -(x.added || 0) : -(x.added || 0);
@@ -10081,6 +10083,42 @@
     return s;
   }
   const inSkills = id => { for (let x = id && nodeOf(id); x; x = nodeOf(parentIdOf(x.id))) { if (x.skillsFolder) return x; if (x.staffId || x.team || x.profile) return null; } return null; };
+  // A staff folder is the list of what that person is doing: chats and notes. The documents, decks and designs
+  // their work produced are kept together under Working files, out of the way of the work itself. The folder is
+  // made the first time something needs it, so a staff member with no outputs never sees an empty one.
+  function worksFolder(root) {
+    if (!root) return null;
+    const kids = root.children || (root.children = []);
+    let w = kids.find(x => x.type === 'folder' && x.worksFolder);
+    if (!w) {
+      w = kids.find(x => x.type === 'folder' && /^working files$/i.test(x.name));
+      if (w) Object.assign(w, { worksFolder: true, name: 'Working files' });
+      else {
+        w = Object.assign(Folder('Working files'), { worksFolder: true });
+        const after = kids.findIndex(x => x.type === 'folder' && (x.archiveFolder || x.skillsFolder));   // it sits with the other kept folders, at the top
+        kids.splice(after < 0 ? 0 : after + 1, 0, w);
+      }
+      save();
+    }
+    return w;
+  }
+  const inWorks = id => { for (let x = id && nodeOf(id); x; x = nodeOf(parentIdOf(x.id))) { if (x.worksFolder) return x; if (x.staffId || x.team || x.profile) return null; } return null; };
+  // Outputs sitting among the work (they were lifted out of their chat when sub-items went away) move into
+  // Working files. A design system stays where it is: it is reference, not something the work produced.
+  function tidyWorks() {
+    const staffFolders = [];
+    try { walk(rootList(), n => { if (n.type === 'folder' && n.staffId) staffFolders.push(n); }); } catch (e) { return 0; }
+    let moved = 0;
+    for (const f of staffFolders) {
+      const loose = (f.children || []).filter(x => x.type === 'link' && isOutputItem(x) && kindOf(x) !== 'designsystem');
+      if (!loose.length) continue;
+      const w = worksFolder(f); if (!w) continue;
+      f.children = (f.children || []).filter(x => !loose.includes(x));
+      w.children = (w.children || []).concat(loose);
+      moved += loose.length;
+    }
+    return moved;
+  }
   function runSkillItem(id) {
     const it = nodeOf(id);
     if (!it) return;
@@ -18113,8 +18151,8 @@ body { width: max-content !important; min-width: 0 !important; }
     for (const st of (t.nodes || []).filter(x => x.kind === 'staff')) {
       const f = staffFolder(st, p); if (!f) continue;
       for (const x of workItems(f)) {
-        if (x.done || x.type !== 'link' || !x.url) continue;
-        try { if (inSkills(x.id) || inArchive(x.id)) continue; } catch (e) { continue; }
+        if (x.done || x.type !== 'link' || !x.url || isOutputItem(x)) continue;
+        try { if (inSkills(x.id) || inArchive(x.id) || inWorks(x.id)) continue; } catch (e) { continue; }
         const at = x.opened || x.added || 0;
         if (!at || at < since || seen.has(x.id)) continue;
         seen.add(x.id); rows.push({ st, x, at });
@@ -20086,7 +20124,7 @@ body { width: max-content !important; min-width: 0 !important; }
       let outs = []; try { outs = staffOutputs(n).filter(r => r.st.id === n.id).slice(0, 80).map(r => { let sug = ''; if (!r.homes.length) { try { const b = usualPlace(n) || botBestFolder({ name: r.o.name }, p); sug = b ? b.id : ''; } catch (e) { /* no guess */ } } return { name: r.o.name, url: r.o.url, from: r.from ? r.from.name : '', at: r.at || 0, filed: r.homes.map(h => h.name), suggest: sug }; }); } catch (e) { outs = []; }
       work[n.id] = {
         outs,
-        open: all.filter(x => !x.done && !inArchive(x.id)).slice(0, 80).map(x => Object.assign(item(x), isOutputItem(x) ? { out: 1 } : {})),
+        open: all.filter(x => !x.done && !inArchive(x.id)).slice(0, 80).map(x => Object.assign(item(x), isOutputItem(x) || inWorks(x.id) ? { out: 1 } : {})),
         done: all.filter(x => x.done && (x.doneAt || 0) > Date.now() - 30 * 864e5).slice(0, 40).map(x => Object.assign(item(x), { doneAt: x.doneAt || 0,
           outputs: workOutputs(x).filter(o => o.url).slice(0, 6).map(o => { const filed = outHomes(o, p).map(h => h.name); let sug = ''; if (!filed.length) { try { const b = usualPlace(n) || botBestFolder({ name: o.name }, p); sug = b ? b.id : ''; } catch (e) { /* no guess */ } } return { name: o.name, url: o.url, filed, suggest: sug }; }) })),
       };
@@ -20946,7 +20984,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       fsState.pullAfter = true;         // and anything on disk that is not in the backup comes back in
       go({ kind: 'folder', id: null });
       commit();
-      try { unnestAttached(); } catch (e) { /* nothing nested */ }
+      try { unnestAttached(); tidyWorks(); } catch (e) { /* nothing nested */ }
       if (data && data.cos && data.cos.teams) { cos = data.cos; saveCos(); }
       if (data && data.designPics && typeof data.designPics === 'object') dsRestorePics(data.designPics);
       // The app's own notes about chats and artifacts come back too (added to what is there now).
@@ -22008,6 +22046,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
   try { cosClaraToStaff(); } catch (e) { console.error('Chief of Staff Clara', e); }
   try { cosKeepOrder(); } catch (e) { console.error('Chief of Staff order', e); }
   try { const lifted = unnestAttached(); if (lifted) { save(); renderAll(); } } catch (e) { /* nothing nested */ }
+  try { const tidied = tidyWorks(); if (tidied) { save(); renderAll(); toast(`${tidied} output${tidied === 1 ? '' : 's'} moved into Working files, under the staff member they belong to. Their work lists are chats and notes again.`); } } catch (e) { /* they stay where they are */ }
   initFolderSync();
   renderSide();
   state.lastFolderId = startFolder;
