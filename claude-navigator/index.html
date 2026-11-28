@@ -8354,7 +8354,7 @@
       <label>Colour<div class="cos-swatches"></div></label>
       ${n.kind === 'staff' ? '<button class="btn-primary" data-a="open">Open Page</button>' : ''}
       <div class="row2"><button class="btn" data-a="staff">Add Staff Below</button><button class="btn" data-a="dept">Add Department</button>${n.chief ? '' : '<button class="btn" data-a="remove">Remove…</button>'}</div>
-      ${n.kind === 'staff' ? `<div class="soon">${(() => { const f = n.folderId && nodeOf(n.folderId); const c = [[workItems(f).filter(x => !x.done && !inSkills(x.id)).length, 'open action'], [(() => { const sf = n.folderId && nodeOf(n.folderId) && (nodeOf(n.folderId).children || []).find(x => x.skillsFolder); return sf ? workItems(sf).length : 0; })(), 'skill'], [(n.routines || []).filter(r => !r.paused).length, 'routine']].filter(x => x[0]).map(([k, w]) => `${k} ${w}${k === 1 ? '' : 's'}`); return (c.length ? c.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : 'Nothing yet.') + (n.claudeProject ? ' Has a Claude Project.' : '') + ' Open Page to see them.'; })()}</div>` : ''}`;
+      ${n.kind === 'staff' ? `<div class="soon">${(() => { const f = n.folderId && nodeOf(n.folderId); const c = [[workItems(f).filter(x => !x.done && !inSkills(x.id) && !isOutputItem(x)).length, 'open action'], [(() => { const sf = n.folderId && nodeOf(n.folderId) && (nodeOf(n.folderId).children || []).find(x => x.skillsFolder); return sf ? workItems(sf).length : 0; })(), 'skill'], [(n.routines || []).filter(r => !r.paused).length, 'routine']].filter(x => x[0]).map(([k, w]) => `${k} ${w}${k === 1 ? '' : 's'}`); return (c.length ? c.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : 'Nothing yet.') + (n.claudeProject ? ' Has a Claude Project.' : '') + ' Open Page to see them.'; })()}</div>` : ''}`;
     d.querySelector('h2').textContent = n.chief ? 'Chief of Staff' : n.kind === 'dept' ? 'Department' : 'Staff member';
     const f = name => d.querySelector(`[name="${name}"]`);
     f('name').value = n.name || '';
@@ -8802,6 +8802,10 @@
   // What a staff member has to do (or their skills): the chats and links in their folder. Files kept there (an
   // invoice or agreement that came with an email handed to them) are documents, not actions, so they are left out:
   // they stay in the folder itself, where they open as usual.
+  // An action is a piece of work you can carry on: a chat, a note, a Claude Code session, a scheduled task.
+  // A document, deck, design, dashboard or other artifact that came out of that work is an output, not an
+  // action. It belongs in the folder and on the Outputs list, never on anyone's list of things to do.
+  const isOutputItem = x => !!x && x.type === 'link' && ARTIFACTY.has(kindOf(x));
   const workItems = f => { const out = []; const w = l => (l || []).forEach(x => { if (x.type === 'folder') w(x.children); else if (x.type !== 'file') out.push(x); }); if (f) w(f.children); return out; };
   // Each person's Work folder (and Skills folder) has an Archive at its top. An "Archived" folder from an
   // earlier version becomes it.
@@ -9975,7 +9979,7 @@
     try { paintEdges(); } catch (e) { /* starting up */ }
     if (!on) return;
     const f = staffFolder(n);
-    const items = workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id));
+    const items = workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id) && !isOutputItem(x));
     const upd = libUpdatedIndex();
     const sortBy = cosUi.actSort || 'added';
     const key = x => sortBy === 'name' ? (x.name || '').toLowerCase() : sortBy === 'edited' ? -toTime(editedOf(x, upd)) || -(x.added || 0) : -(x.added || 0);
@@ -18166,7 +18170,7 @@ body { width: max-content !important; min-width: 0 !important; }
       for (const st of t.nodes.filter(x => x.kind === 'staff' && !x.chief)) {
         const f = staffFolder(st, p); if (!f) continue;
         const all = []; const w = list => (list || []).forEach(x => x.type === 'folder' ? (x.skillsFolder ? null : w(x.children)) : all.push(x)); w(f.children);
-        const open = all.filter(x => !x.done), done = all.filter(x => x.done && x.doneAt && now - x.doneAt < 2 * 864e5 && !x.fromDrive);
+        const open = all.filter(x => !x.done && !isOutputItem(x)), done = all.filter(x => x.done && x.doneAt && now - x.doneAt < 2 * 864e5 && !x.fromDrive);
         if (open.length) counts.push(`${st.name} ${open.length}`);
         for (const d of done.slice(0, 1)) if (team.length < 3) team.push({ ic: 'ok', title: `${st.name} finished “${String(d.name).slice(0, 60)}”`, sub: '', go: 'Open', run: () => { setApp('cos'); openStaff(st.id); } });
         const note = open.find(x => x.fromNote); if (note && !phone) phone = { ic: 'note', title: `From your phone: “${String(note.name).slice(0, 60)}”`, sub: `On the ${st.name}’s list`, go: 'Open', run: () => { setApp('cos'); openStaff(st.id); } };
@@ -20082,7 +20086,7 @@ body { width: max-content !important; min-width: 0 !important; }
       let outs = []; try { outs = staffOutputs(n).filter(r => r.st.id === n.id).slice(0, 80).map(r => { let sug = ''; if (!r.homes.length) { try { const b = usualPlace(n) || botBestFolder({ name: r.o.name }, p); sug = b ? b.id : ''; } catch (e) { /* no guess */ } } return { name: r.o.name, url: r.o.url, from: r.from ? r.from.name : '', at: r.at || 0, filed: r.homes.map(h => h.name), suggest: sug }; }); } catch (e) { outs = []; }
       work[n.id] = {
         outs,
-        open: all.filter(x => !x.done && !inArchive(x.id)).slice(0, 80).map(item),
+        open: all.filter(x => !x.done && !inArchive(x.id)).slice(0, 80).map(x => Object.assign(item(x), isOutputItem(x) ? { out: 1 } : {})),
         done: all.filter(x => x.done && (x.doneAt || 0) > Date.now() - 30 * 864e5).slice(0, 40).map(x => Object.assign(item(x), { doneAt: x.doneAt || 0,
           outputs: workOutputs(x).filter(o => o.url).slice(0, 6).map(o => { const filed = outHomes(o, p).map(h => h.name); let sug = ''; if (!filed.length) { try { const b = usualPlace(n) || botBestFolder({ name: o.name }, p); sug = b ? b.id : ''; } catch (e) { /* no guess */ } } return { name: o.name, url: o.url, filed, suggest: sug }; }) })),
       };

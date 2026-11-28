@@ -146,7 +146,10 @@
       if (c.type === 'file' && c.staff === id && outs) outs = outs.map(o => sameUrl(o.url, c.url) && !o.filed.length ? Object.assign({}, o, { filed: [c.folderName || 'a folder'], waiting: true }) : o);
       if (c.type === 'file' && c.staff === id) done = done.map(x => Object.assign({}, x, { outputs: (x.outputs || []).map(o => sameUrl(o.url, c.url) && !o.filed.length ? Object.assign({}, o, { filed: [c.folderName || 'a folder'], waiting: true }) : o) }));
     }
-    return { open, done, outs };
+    // An output (a document, deck, design or dashboard that came out of the work) is not an action: it shows
+    // under Outputs, never on a list of things to do. The Mac tells us which is which. openAll keeps both,
+    // for "Where you left off", which is about what you had open rather than what you owe.
+    return { open: open.filter(x => !x.out), openAll: open, done, outs };
   };
   const icon = { team: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9.5" y="3" width="5" height="5" rx="1.4"/><rect x="3" y="16" width="5" height="5" rx="1.4"/><rect x="16" y="16" width="5" height="5" rx="1.4"/><path d="M12 8v4M5.5 16v-4h13v4"/></svg>',
     actions: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.6 1.6L8.6 5M4 12.5l1.6 1.6 3-3.1M4.6 18.5h.01M12 6.5h8M12 12.5h8M12 18.5h8"/></svg>',
@@ -289,7 +292,7 @@
     const t = team(); if (!t) return [];
     const since = Date.now() - 30 * 864e5, rows = [], seen = new Set();
     for (const n of t.nodes.filter(x => x.kind === 'staff')) {
-      for (const x of workOf(n.id).open) {
+      for (const x of workOf(n.id).openAll) {
         if (!x.url) continue;
         const at = x.opened || x.added || 0;
         if (!at || at < since || seen.has(x.id)) continue;
