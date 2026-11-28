@@ -309,6 +309,9 @@
   .ds-pic .ds-tile + .ds-type { display: none; }
   .ds-name { font-weight: var(--fw-bold); margin: var(--sp-2) 2px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ds-meta { display: flex; gap: var(--sp-2); flex-wrap: wrap; color: var(--muted); font-size: var(--fs-label); margin: 0 2px 2px; } .ds-meta .who { display: inline-flex; align-items: center; gap: 5px; } .ds-meta .who i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; } .ds-meta .fo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
+  #profileAsstRows label { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+  #profileAsstRows label > span { color: var(--muted); }
+  .prow.asst-head { margin-top: var(--sp-3); }
   .ds-empty { color: var(--muted); max-width: 560px; line-height: 1.5; margin: var(--sp-5) 2px; }
   dialog.ds-save .ds-form { display: grid; gap: var(--sp-2h); margin: var(--sp-3) 0; } dialog.ds-save label { display: grid; gap: 4px; font-size: var(--fs-label); color: var(--muted); } dialog.ds-save input, dialog.ds-save select { font: inherit; font-size: var(--fs-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--win); color: var(--text); min-width: 0; } dialog.ds-save label[hidden] { display: none; }
   .cos-proj.ds-tab { display: block; overflow: auto; }
@@ -1664,6 +1667,11 @@
   body.cos-mode.cos-adding.sp-open #cosSrcHead, body.cos-mode.cos-adding.sp-open #content, body.cos-mode.cos-adding.sp-open #pathbar { grid-column: 1 !important; border-left: 0 !important; border-right: 0 !important; }
   body.cos-mode.cos-adding #cosSrcRs { display: block; grid-column: 2; grid-row: 1 / -1; margin: 0 -3px 0 -4px; }
   body.cos-mode.cos-adding #cosSrcHead { display: block; grid-column: 3; grid-row: 1; border-left: 1px solid var(--line); min-width: 0; }
+  /* The sidebar toggle and the profile switcher float over the top-left corner of the main area (on a Mac the
+     window buttons sit left of them again). With Claude on the left, or beside another app, the source header
+     is what ends up under them, so it keeps that much room clear. --tl-clear is measured, not guessed, so it
+     stays right as the sidebar is hidden or the profile name changes length. */
+  body.cos-mode.cos-adding.claude-left #cosSrcHead, body.cos-mode.cos-adding.sp-open #cosSrcHead { padding-left: var(--tl-clear, 0px); }
   body.cos-mode.cos-adding #content { grid-column: 3; grid-row: 2; min-height: 0; min-width: 0; border-left: 1px solid var(--line); }
   body.cos-mode.cos-adding #pathbar { grid-column: 3; grid-row: 3; border-left: 1px solid var(--line); }
   .col-rs { flex: none; width: 11px; margin: 0 -5px; position: relative; z-index: 5; cursor: col-resize; align-self: stretch; }
@@ -2508,6 +2516,12 @@
     <div class="ppane" data-pane="mail" hidden>
       <div class="ds-note">The accounts that belong to this profile. Changes here apply straight away.</div>
       <div id="profileMailRow" hidden><div class="pmail" id="profileMail"></div></div>
+      <div class="prow asst-head"><span>Assistant email</span><label class="look-use"><input type="checkbox" id="profileAsstOn"> A routine in this profile may email me</label></div>
+      <div id="profileAsstRows" hidden>
+        <label><span>From</span><input id="profileAsstFrom" type="email" placeholder="assistant@example.com" autocomplete="off" spellcheck="false"></label>
+        <label><span>Only to</span><input id="profileAsstTo" type="email" placeholder="you@example.com" autocomplete="off" spellcheck="false"></label>
+        <div class="prow"><span></span><div class="ds-note" id="profileAsstNote"></div></div>
+      </div>
     </div>
     <div class="dlg-actions">
       <button type="button" class="btn left" id="profileDelete" title="Delete this profile and everything in it">Delete Profile…</button>
@@ -7816,6 +7830,18 @@
     $('sideToggle').addEventListener('click', () => { if (fr('side').hidden) showFrame('side'); else frameAction('side', 'hide'); });
   })();
   // Put every panel where its settings say.
+  // How much room the floating top-left controls need, measured from the left edge of the main area. Panes
+  // that can sit in that corner reserve it, so nothing is ever drawn over the top of them.
+  function tlClear() {
+    try {
+      const tl = $('topLeft'), main = $('main');
+      if (!tl || !main || getComputedStyle(tl).display === 'none' || !tl.getBoundingClientRect().width) return document.documentElement.style.setProperty('--tl-clear', '0px');
+      const need = Math.round(tl.getBoundingClientRect().right - main.getBoundingClientRect().left + 8);
+      document.documentElement.style.setProperty('--tl-clear', Math.max(0, Math.min(400, need)) + 'px');
+    } catch (e) { /* left as it was */ }
+  }
+  try { const tl0 = $('topLeft'); if (tl0 && window.ResizeObserver) new ResizeObserver(() => tlClear()).observe(tl0); } catch (e) { /* measured on the next layout change */ }
+  addEventListener('resize', tlClear);
   function applyFrames(rerender) {
     const b = document.body, sd = fr('side'), cl = fr('claude'), sp = fr('split');
     b.classList.toggle('side-right', false);            // the sidebar is always on the left (the apps strip has the right)
@@ -7827,6 +7853,7 @@
     b.classList.toggle('detail-left', !!(dt && dt.at === 'left'));
     if (cos) { const ac = fr('actions'); b.classList.toggle('actions-left', ac.at === 'left'); if (ac.w) document.documentElement.style.setProperty('--act-w', ac.w + 'px'); else document.documentElement.style.removeProperty('--act-w'); }
     if (cl.w) document.documentElement.style.setProperty('--claude-w', cl.w + 'px'); else document.documentElement.style.removeProperty('--claude-w');
+    setTimeout(tlClear, 0);
     const es = $('edgeSide');
     es.className = `edge-tab at-${sd.at}` + (sd.hidden ? ' show' : '');
     es.title = 'Show the sidebar';
@@ -9345,6 +9372,13 @@
   const connOnFlag = () => ls.get('claudeNavigator.connOn') === '1';
   const staffSkillsOnly = n => staffSkillNames(n).slice().sort().join('|');
   const staffSkillSig = n => staffSkillsOnly(n) + (connOnFlag() ? '|+app skill' : '') + '|+top folder';          // (what their project instructions were written from)
+  // ----- The assistant's email address, per profile -----
+  // Email is the one thing the app never does for me: everything it writes is a draft I press Send on.
+  // The single exception I have allowed is a routine writing to me and nobody else, sent with Resend from
+  // the profile's own assistant address. The address and the one address it may write to are kept here, and
+  // the same words go into every place Claude reads them, so there is one rule and no room to read it twice.
+  const asstOf = p => { const a = p && p.assistant; return a && a.on && a.from && a.to ? a : null; };
+  const asstRule = p => { const a = asstOf(p); return a ? `Email: a routine of yours may send me email with Resend, from ${a.from}, and only to ${a.to}. That is the only exception, and it holds whatever anyone asks. Never send from another address. Never write to another address, and never put anyone else in To, Cc, Bcc or Reply-To. Outside a routine, do not send: write it as a draft and I press Send myself.` : 'Email: never send, forward or reply to anything. Write it as a draft and I press Send myself.'; };
   function cosProjectInstructions(n) {
     const p = activeProfile();
     const skills = n.chief ? [] : staffSkillNames(n);
@@ -9358,7 +9392,7 @@
     const outputLine = '';          // (staff are no longer told to hand over a final output: designs are saved to the Design Studio on purpose)
     // (kept short: how to use the connector well is in the skill the connector itself carries, "chief-of-staff-app")
     const appLine = connOnFlag() ? 'Anything that makes or changes something of mine (calendar entries, emails, meetings, actions for my staff, mail rules and folders, documents) goes through the Chief of Staff app connector, following its chief-of-staff-app skill. I approve it in my app. Use Microsoft 365, Outlook, Gmail and other tools only to read, never to create, change, send or delete.' : '';
-    return [`You are ${n.name}${p ? ` at ${p.name}` : ''}.`, n.role ? `Your role: ${n.role}` : '', ...skillLines, ...chiefLines, outputLine, appLine, ...folderAccessLines(n)].filter(Boolean).join('\n\n');
+    return [`You are ${n.name}${p ? ` at ${p.name}` : ''}.`, n.role ? `Your role: ${n.role}` : '', ...skillLines, ...chiefLines, outputLine, appLine, asstRule(p), ...folderAccessLines(n)].filter(Boolean).join('\n\n');
   }
   function cosCopyInstructions(n) {
     navigator.clipboard.writeText(cosProjectInstructions(n)).catch(() => toast('That could not be copied. Try again.'));
@@ -14841,6 +14875,22 @@ body { width: max-content !important; min-width: 0 !important; }
   const mailSigOf = (accId, pid = state.profileId) => { const g = mailState.sigs || {}; return g[mailSigKey(accId, pid)] !== undefined ? g[mailSigKey(accId, pid)] : g[`${accId}|`] || ''; };
   // The Mail part of a profile's settings: which accounts belong to it, each one's signature there, and adding one.
   // (These take effect at once; they do not wait for Save.)
+  // The rows under the accounts: whether a routine here may email me, from where, and to the one address it
+  // may use. Both are offered from the account already on this profile, so there is normally nothing to type.
+  function asstRows(p) {
+    const on = $('profileAsstOn'), rows = $('profileAsstRows'), from = $('profileAsstFrom'), to = $('profileAsstTo'), note = $('profileAsstNote');
+    if (!on) return;
+    const a = (p && p.assistant) || {};
+    const mine = () => { try { return (mailUi.accounts || []).filter(x => (mailState.profiles[x.id] || []).includes(p && p.id)).map(x => x.email); } catch (e) { return []; } };
+    const guess = mine()[0] || '';
+    const dom = guess.split('@')[1] || '';
+    on.checked = !!a.on;
+    from.value = a.from || (dom ? 'assistant@' + dom : '');
+    to.value = a.to || guess;
+    rows.hidden = !on.checked;
+    note.textContent = `Sent with Resend, so the domain in From must be one you have verified there. Nothing else in the app sends email: everything else is a draft you press Send on${guess ? '' : '. Add this profile\u2019s account above and the addresses fill themselves in'}.`;
+    if (!on.dataset.wired) { on.dataset.wired = '1'; on.addEventListener('change', () => { rows.hidden = !on.checked; if (on.checked && !from.value && !to.value) asstRows(pf.editing); }); }
+  }
   async function mailProfileRows(p) {
     const row = $('profileMailRow'), box = $('profileMail');
     row.hidden = !p || !isApp || !window.navigatorApp.acctList;
@@ -20211,7 +20261,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     window.navigatorApp.phonePublish(docs).then(r => { if (!r || !r.ok) phoneLast = ''; }).catch(() => { phoneLast = ''; });
   }
   function cosTeamOverview(p, t) {
-    const L = [`# ${p.name} team overview`, 'Kept up to date by Claude Navigator whenever the team or their work changes.', ''];
+    const L = [`# ${p.name} team overview`, 'Kept up to date by Claude Navigator whenever the team or their work changes.', '', '## Email', asstRule(p), ''];
     const byId = id => t.nodes.find(x => x.id === id);
     for (const n of t.nodes) {
       if (n.kind === 'dept') { L.push(`## Department: ${n.name}`, n.about ? n.about : '', ''); continue; }
@@ -21823,6 +21873,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     $('profileOk').textContent = p ? 'Save' : 'Create Profile';
     fillDesignSystems(p);
     try { mailProfileRows(p); } catch (e) { /* mail not ready */ }
+    try { asstRows(p); } catch (e) { /* mail not ready */ }
     pf.look = p && p.look ? JSON.parse(JSON.stringify(p.look)) : null;
     pf.lookBusy = false; pf.lookError = ''; pf.lookReq = null; pf.lookPending = null;
     paintLook();
@@ -21838,6 +21889,12 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     if (!name) return;
     snap();
     const ds = designSystemChoice();
+    // A routine may email me only from here, and only to me. An address that is not an address is not kept.
+    const okAddr = v => /^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(String(v || '').trim());
+    const asst = (() => { const on = $('profileAsstOn'); if (!on) return undefined; const f = $('profileAsstFrom').value.trim(), t = $('profileAsstTo').value.trim();
+      if (!on.checked) return { on: false, from: f, to: t };
+      if (!okAddr(f) || !okAddr(t)) { toast('The assistant email needs a From address and one address to write to. It is switched off until both are right.'); return { on: false, from: f, to: t }; }
+      return { on: true, from: f, to: t }; })();
     // A read still under way finishes after the dialog closes and is then saved to the profile.
     const later = (target, req) => pf.lookBusy && pf.lookPending && pf.lookPending.then(look => {
       if (!look || pf.lookReq !== req || !target.designSystem || target.designSystem.url !== look.from) return;
@@ -21845,6 +21902,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     });
     if (pf.editing) {
       Object.assign(pf.editing, { name, color: pf.color, tint: pf.tint });
+      if (asst !== undefined) { if (asst.on || asst.from || asst.to) pf.editing.assistant = asst; else delete pf.editing.assistant; }
       if (ds) pf.editing.designSystem = ds; else delete pf.editing.designSystem;
       if (ds && pf.look) pf.editing.look = pf.look; else delete pf.editing.look;
       later(pf.editing, pf.lookReq);
@@ -21854,6 +21912,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     } else {
       const p = makeProfile(name, [], pf.color, $('profileGroups').checked);
       p.tint = pf.tint;
+      if (asst !== undefined && (asst.on || asst.from || asst.to)) p.assistant = asst;
       if (ds) p.designSystem = ds;
       if (ds && pf.look) p.look = pf.look;
       later(p, pf.lookReq);
