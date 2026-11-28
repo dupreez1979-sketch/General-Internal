@@ -3645,7 +3645,8 @@
     if (m < 1) return 'just now';
     if (m < 60) return `${m} min ago`;
     if (m < 1440) return `${Math.round(m / 60)} h ago`;
-    return `${Math.round(m / 1440)} days ago`;
+    const d = Math.round(m / 1440);
+    return d === 1 ? '1 day ago' : `${d} days ago`;
   }
 
   // ---------- Main area ----------
@@ -20073,7 +20074,7 @@ body { width: max-content !important; min-width: 0 !important; }
   // what needs you. The phone only reads it. Nothing about setting the team up is in it.
   let phoneLast = '';
   function phoneDoc(p, t, active) {
-    const item = x => Object.assign({ id: x.id, name: x.name, url: x.url || '', added: x.added || 0 }, x.src && x.src.label && x.src.kind !== 'ask' ? { from: `${ACT_SRC_WORD[x.src.kind] || ''}: ${x.src.label}`.slice(0, 90), people: (x.src.people || []).slice(0, 4) } : {});
+    const item = x => Object.assign({ id: x.id, name: x.name, url: x.url || '', added: x.added || 0, opened: x.opened || 0 }, x.src && x.src.label && x.src.kind !== 'ask' ? { from: `${ACT_SRC_WORD[x.src.kind] || ''}: ${x.src.label}`.slice(0, 90), people: (x.src.people || []).slice(0, 4) } : {});
     const work = {};
     for (const n of t.nodes.filter(x => x.kind === 'staff')) {
       const f = n.folderId && nodeOf(n.folderId); if (!f) continue;

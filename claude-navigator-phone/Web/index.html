@@ -18,6 +18,7 @@
   .sec { font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin:18px 6px 7px; }
   .card { display:flex; align-items:center; gap:12px; width:100%; text-align:left; border:0; font:inherit; color:var(--ink); background:var(--bg); border-radius:16px; padding:12px 13px; margin-bottom:8px; min-height:62px; }
   .card:active, .row:active { opacity:.6; }
+  .av.sm { width:28px; height:28px; font-size:11px; }
   .av { width:40px; height:40px; border-radius:50%; color:#fff; font-weight:700; font-size:14px; display:grid; place-items:center; flex:none; background:var(--accent); }
   .card .tx { min-width:0; flex:1; } .card b { display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .card .s { display:block; font-size:13.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -121,6 +122,8 @@
   const initials = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   const when = t => { if (!t) return ''; const d = new Date(t), n = new Date(), days = Math.floor((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? d.toLocaleDateString('en-AU', { weekday: 'short' }) : d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); };
+  // The same words the Mac's panel uses, so a time reads the same on both.
+  const ago = t => { if (!t) return 'not yet'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : Math.round(m / 1440) === 1 ? '1 day ago' : `${Math.round(m / 1440)} days ago`; };
   // Favourite staff, kept on this phone for each profile: they sit as big circles under the Chief of Staff.
   let pins = {}; try { pins = JSON.parse(ls.get('pins') || '{}') || {}; } catch (e) { pins = {}; }
   const pinned = () => pins[ui.pid] || [];
@@ -280,6 +283,35 @@
       if (!list.length) return s.append(el('div', 'hnone', agenda.err ? 'Your calendar could not be read just now.' : 'Nothing in your calendar today.'));
       for (const x of list.slice(0, 8)) { const r = el('button', 'row'), nm = el('div', 'nm', x.title); nm.append(el('span', '', [x.time, x.place].filter(Boolean).join(' \u00b7 '))); r.append(nm); r.append(el('small', '', 'Prep')); r.onclick = () => homeAsk(`Help me prepare for \u201c${x.title}\u201d (${label.toLowerCase()}, ${x.time}). What do I need to know, and is there a recent email about it?`); s.append(r); } });
   }
+  // "Where you left off": the last five pieces of staff work you opened, newest first. The same section,
+  // in the same order, as the top of the Chief of Staff panel on the Mac.
+  function latelyRows() {
+    const t = team(); if (!t) return [];
+    const since = Date.now() - 30 * 864e5, rows = [], seen = new Set();
+    for (const n of t.nodes.filter(x => x.kind === 'staff')) {
+      for (const x of workOf(n.id).open) {
+        if (!x.url) continue;
+        const at = x.opened || x.added || 0;
+        if (!at || at < since || seen.has(x.id)) continue;
+        seen.add(x.id); rows.push({ n, x, at, opened: !!x.opened });
+      }
+    }
+    rows.sort((a, b) => b.at - a.at);
+    return rows.slice(0, 5);
+  }
+  function latelyPaint(s) {
+    const rows = latelyRows(); if (!rows.length) return;
+    s.append(el('div', 'sec', 'Where you left off'));
+    for (const r of rows) {
+      const b = el('button', 'row'), av = el('span', 'av sm', initials(r.n.name));
+      if (r.n.color) av.style.background = r.n.color;
+      const nm = el('div', 'nm', r.x.name);
+      nm.append(el('span', '', `${r.n.name} \u00b7 ${r.opened ? ago(r.at) : 'added ' + ago(r.at)}`));
+      b.append(av, nm, el('small', '', 'Open'));
+      b.onclick = () => { ui.asked = null; chat(r.x.url, r.x.name); };
+      s.append(b);
+    }
+  }
   function viewToday() {
     const t = team(), s = el('div', 'scroll'), list = (t && t.today) || [], chief = t && t.nodes.find(x => x.chief);
     const bar = el('div', 'hask');
@@ -318,7 +350,7 @@
     }
     if (home.conv.length) { const cl = el('button', 'hclear', 'Clear These Answers'); cl.onclick = () => { home.conv = []; home.turns = []; render(); }; s.append(cl); }
     lastDriveCards(s);
-    if (!home.conv.length) agendaPaint(s);
+    if (!home.conv.length) { latelyPaint(s); agendaPaint(s); }
     s.append(el('div', 'sec', 'Needs you'));
     for (const c of list) { const d = el('div', 'tcard'); d.append(el('span', 'pill', c.kind)); d.append(el('p', '', c.text)); s.append(d); }
     if (!list.length) s.append(el('div', 'hnone', 'Nothing needs you right now.'));
