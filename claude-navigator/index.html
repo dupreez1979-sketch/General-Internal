@@ -1049,9 +1049,12 @@
   .mail-compose .mc-sug button { background: none; border: 0; text-align: left; font: inherit; font-size: var(--fs-body); padding: var(--sp-1h) var(--sp-2h); color: var(--text); }
   .mail-compose .mc-sug button:hover { background: var(--hover); }
   .mail-compose .mc-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
-  .mail-compose .mc-ed { flex: none; min-height: 150px; padding: var(--sp-3h) 18px; font-size: var(--fs-reading); line-height: 1.45; outline: none; color: #1d1d1f; background: #fff; }
+  .mail-compose .mc-ed { flex: 1 0 auto; min-height: 150px; padding: var(--sp-3h) 18px; font-size: var(--fs-reading); line-height: 1.45; outline: none; color: #1d1d1f; background: #fff; }
   .mail-compose .mc-ed img { max-width: 100%; }
-  .mail-compose .mc-quote { flex: none; display: block; border-top: 1px dashed var(--line); background: #fff; }
+  .mail-compose .mc-quote { flex: none; display: block; background: #fff; }
+  .mail-compose .mc-ed .mc-quoted { margin: 18px 0 0; padding: 14px 0 0; border-top: 1px dashed var(--line); font-size: 13px; color: #444; }
+  .mail-compose .mc-ed .mc-quoted img { max-width: 100%; height: auto; }
+  .mail-compose .mc-ed .mc-quoted table { max-width: 100%; }
   .mail-compose .mc-quote:empty { border: 0; }
   /* A draft you come back to: its words are right under the toolbar, with no empty block or line above them. */
   .mail-compose.is-draft .mc-ed { min-height: 0; padding-top: var(--sp-2); padding-bottom: 0; } .mail-compose.is-draft .mc-ed:empty { padding-top: 0; } .mail-compose.is-draft .mc-quote { border-top: 0; }
@@ -15057,14 +15060,15 @@ body { width: max-content !important; min-width: 0 !important; }
     for (const sl of el.querySelectorAll('.mc-fmt select')) { sl.addEventListener('mousedown', keepSel); sl.addEventListener('change', e => doCmd(e.target.dataset.cmd, e.target.value)); }
     const ed = el.querySelector('.mc-ed');
     // For the drafting panel: your own words so far (without the signature), and putting words in.
-    C.userText = () => { const all = (ed.innerText || '').replace(/\u00a0/g, ' ').trimEnd(), sg = ed.querySelector('.mc-sig'), tail = sg ? (sg.innerText || '').trimEnd() : ''; return (tail && all.endsWith(tail) ? all.slice(0, all.length - tail.length) : all).trim(); };
+    // Your own words: not your signature, and not the message you are replying to or forwarding.
+    C.userText = () => { const c = ed.cloneNode(true); for (const x of c.querySelectorAll('.mc-sig, .mc-quoted')) x.remove(); return (c.innerText || '').replace(/\u00a0/g, ' ').trim(); };
     C.ed = ed; C.el = el; C.msg = m || null; C.fields = () => fields();
     C.insert = (text, atCursor, quiet) => {
       const html = String(text || '').trim().split(/\n{2,}/).map(par => `<div>${mailEsc(par).replace(/\n/g, '<br>')}</div>`).join('<div><br></div>');
       if (atCursor) { ed.focus(); document.execCommand('insertHTML', false, html); return; }
-      const sg = ed.querySelector('.mc-sig');
-      for (const k of [...ed.childNodes]) if (k !== sg) k.remove();
-      ed.insertAdjacentHTML('afterbegin', html + (sg ? '<div><br></div>' : ''));
+      const sg = ed.querySelector('.mc-sig'), qd0 = ed.querySelector('.mc-quoted');
+      for (const k of [...ed.childNodes]) if (k !== sg && k !== qd0) k.remove();
+      ed.insertAdjacentHTML('afterbegin', html + (sg || qd0 ? '<div><br></div>' : ''));
       if (!quiet) ed.focus();
     };
     const sig = mailSigFrom(acc.id);
@@ -15075,25 +15079,22 @@ body { width: max-content !important; min-width: 0 !important; }
     // edit it there too. It sits in a frame that cannot run scripts; if you change nothing, it is sent exactly as it came.
     const under = C.quoted || C.draftBody;
     if (under) {
-      const q = document.createElement('iframe'); q.setAttribute('sandbox', 'allow-same-origin');
-      q.title = 'The message so far. Click in it to edit it.';
-      q.srcdoc = `<!doctype html><meta charset="utf-8" data-nav><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'" data-nav><style data-nav>body{font:13px -apple-system,sans-serif;color:#444;margin:8px 0;outline:none;-webkit-user-select:text;user-select:text}img{max-width:100%}</style>${under}`;
-      q.addEventListener('load', () => {
-        try {
-          const doc = q.contentDocument; doc.body.contentEditable = 'true'; doc.body.spellcheck = true;
-          doc.addEventListener('input', () => { C.edited = true; });
-          // The earlier messages are part of the same page as your reply: the frame is as tall as what is in it, and the whole message scrolls as one.
-          // The height follows what is in it. It is measured from the content itself, and only written when it has
-          // really changed: collapsing the frame to measure it (as this used to) threw away whatever you had selected.
-          const fit = () => { try { doc.documentElement.style.overflow = 'hidden'; const want = Math.max(120, Math.ceil(doc.body.getBoundingClientRect().height + (parseFloat(getComputedStyle(doc.body).marginTop) || 0) + (parseFloat(getComputedStyle(doc.body).marginBottom) || 0)) + 8); if (q.style.height !== want + 'px') q.style.height = want + 'px'; } catch (e3) { /* gone */ } };
-          fit(); doc.addEventListener('input', fit); for (const im of doc.images) im.addEventListener('load', fit);
-          try { new ResizeObserver(fit).observe(el.querySelector('.mc-scroll')); } catch (e3) { /* older */ }
-          setTimeout(fit, 400); setTimeout(fit, 1500);
-          doc.addEventListener('click', e2 => { if (e2.target.closest && e2.target.closest('a')) e2.preventDefault(); });
-          C.under = () => { if (!C.edited) return under; const d2 = q.contentDocument; return [...d2.querySelectorAll('style:not([data-nav])')].map(x => x.outerHTML).join('') + d2.body.innerHTML; };
-        } catch (e2) { /* stays as it came */ }
-      });
-      el.querySelector('.mc-quote').appendChild(q);
+      // It is part of the same message you are writing, not a frame of its own, so a selection (Shift-click included)
+      // runs from your own words straight through it. Anything that could run is stripped out for showing and editing;
+      // if you change nothing, what is sent is the original, exactly as it came.
+      const qd = document.createElement('div');
+      qd.className = 'mc-quoted';
+      qd.innerHTML = sigClean(under);
+      const clean0 = qd.innerHTML;          // (as the browser tidied it, so merely typing above does not count as a change)
+      for (const a of qd.querySelectorAll('a')) a.addEventListener('click', e2 => e2.preventDefault());
+      ed.appendChild(qd);
+      C.quotedEl = qd;
+      let edT = 0;
+      ed.addEventListener('input', () => { clearTimeout(edT); edT = setTimeout(() => { const now = ed.querySelector('.mc-quoted'); C.edited = !now || now.innerHTML !== clean0; }, 250); });
+      // The styles the email came with are kept out of the app, but go back on what is sent if you edit it.
+      const keepStyles = (String(under).match(/<style[\s\S]*?<\/style>/gi) || []).join('');
+      C.under = () => '';          // (it is inside the message now; see fields())
+      C.quotedOut = () => { const now = ed.querySelector('.mc-quoted'); if (!now) return ''; return C.edited ? keepStyles + now.innerHTML : under; };
     }
     // Suggestions as you type a name (people you write to).
     let sugT = null;
@@ -15180,8 +15181,12 @@ body { width: max-content !important; min-width: 0 !important; }
       const lists = { to: mailParse(f('to').value), cc: mailParse(f('cc').value), bcc: mailParse(f('bcc').value) };
       const bad = [...lists.to, ...lists.cc, ...lists.bcc].find(x => x.bad);
       const out = ed.cloneNode(true); for (const im of out.querySelectorAll('img[data-cid]')) { im.setAttribute('src', 'cid:' + im.dataset.cid); im.removeAttribute('data-cid'); }
+      // The part that came with the message is lifted back out, so it is sent as it came (or as you changed it).
+      let under2 = ''; const oq = out.querySelector('.mc-quoted');
+      if (oq) { under2 = C.quotedOut ? C.quotedOut() : oq.innerHTML; oq.remove(); }
+      else if (!C.quotedEl) under2 = C.under ? C.under() : C.quoted || C.draftBody || '';
       const mine = `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:11pt">${out.innerHTML}</div>`;
-      return { bad, lists, body: { subject: f('subject').value, toRecipients: lists.to, ccRecipients: lists.cc, bccRecipients: lists.bcc, body: { contentType: 'html', content: mine + (C.under ? C.under() : C.quoted || C.draftBody || '') } } };
+      return { bad, lists, body: { subject: f('subject').value, toRecipients: lists.to, ccRecipients: lists.cc, bccRecipients: lists.bcc, body: { contentType: 'html', content: mine + under2 } } };
     };
     const fromChoices = () => (mailUi.accounts || []).filter(a => !a.needsSignIn && a.provider !== 'google');
     const moveFrom = async to => {
@@ -15315,7 +15320,7 @@ body { width: max-content !important; min-width: 0 !important; }
       if (mailUi.compose === C) return toast('Could not move it: it is still open here.');
       itemWindow('mail', { kind: 'draft', m: dm }, b);
     });
-    setTimeout(() => { const qf = mode === 'draft' && el.querySelector('.mc-quote iframe'); if (qf && qf.contentDocument && qf.contentDocument.body) { try { qf.contentWindow.focus(); qf.contentDocument.body.focus(); return; } catch (e) { /* fall through */ } } (mode === 'new' || mode === 'forward' ? f('to') : ed).focus(); }, mode === 'draft' ? 400 : 50);
+    setTimeout(() => { const qd = mode === 'draft' && ed.querySelector('.mc-quoted'); if (qd) { try { ed.focus(); const r = document.createRange(); r.selectNodeContents(qd); r.collapse(true); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); return; } catch (e) { /* fall through */ } } (mode === 'new' || mode === 'forward' ? f('to') : ed).focus(); }, mode === 'draft' ? 400 : 50);
     // A reply opens with a draft already in it (written on this Mac while you read), unless you switched that off.
     if ((mode === 'reply' || mode === 'replyAll') && m && mailLearnOf().auto !== false && !(seed && seed.text)) {          // (words that came with it are not written over)
       C.fields = fields; mailDraftWith(C, m, { auto: true }); }
