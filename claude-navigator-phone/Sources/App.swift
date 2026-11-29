@@ -6,9 +6,31 @@
 import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
+import UserNotifications
+
+// Apple hands the push token to the app delegate, so there is one, and it does nothing else.
+// The token is written beside the team files in iCloud Drive: the Mac picks it up and registers it with the
+// connector. That way the connector's address never has to live on this phone.
+final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    static let shared = PushDelegate()
+    func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken data: Data) {
+        let token = data.map { String(format: "%02x", $0) }.joined()
+        UserDefaults.standard.set(token, forKey: "pushToken")
+        NotificationCenter.default.post(name: .pushToken, object: token)
+    }
+    func application(_ app: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        UserDefaults.standard.set("", forKey: "pushToken")
+    }
+    // A routine's note while the app is open: still shown, so it is never missed.
+    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .sound, .list])
+    }
+}
+extension Notification.Name { static let pushToken = Notification.Name("pushToken") }
 
 @main
 struct ChiefOfStaffApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) var pushDelegate
     var body: some Scene {
         WindowGroup { RootView() }
     }
@@ -41,6 +63,10 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         ui.scrollView.bounces = false
         ui.isOpaque = false
         claude.allowsBackForwardNavigationGestures = true
+        NotificationCenter.default.addObserver(forName: .pushToken, object: nil, queue: .main) { [weak self] n in
+            guard let self = self, let t = n.object as? String else { return }
+            self.savePushToken(t); self.tellPush()
+        }
         if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Web") {
             ui.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         }
@@ -58,6 +84,8 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         guard let body = message.body as? [String: Any], let what = body["do"] as? String else { return }
         switch what {
         case "load": sendData()
+        case "pushAsk": askToNotify()
+        case "pushState": tellPush()
         case "pick": pickFolder()
         case "save": if let text = body["json"] as? String { saveChanges(text) }
         // Drive mode
@@ -122,6 +150,42 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         let info: [String: Any] = ["url": claude.url?.absoluteString ?? "", "title": claude.title ?? ""]
         let text = (try? JSONSerialization.data(withJSONObject: info)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         ui.evaluateJavaScript("window.phoneChatClosed && window.phoneChatClosed(\(text))", completionHandler: nil)
+    }
+
+    // MARK: Being told when a routine has something
+
+    // Asked for once, the first time he opens the app after this arrives. Saying no is remembered by iOS and
+    // nothing asks again; the notes still wait for him in the app.
+    func askToNotify() {
+        UNUserNotificationCenter.current().delegate = PushDelegate.shared
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
+            DispatchQueue.main.async {
+                UserDefaults.standard.set(ok ? "yes" : "no", forKey: "pushAsked")
+                if ok { UIApplication.shared.registerForRemoteNotifications() }
+                self.tellPush()
+            }
+        }
+    }
+    func tellPush() {
+        let token = UserDefaults.standard.string(forKey: "pushToken") ?? ""
+        let asked = UserDefaults.standard.string(forKey: "pushAsked") ?? ""
+        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), let text = String(data: data, encoding: .utf8) else { return }
+        ui.evaluateJavaScript("window.phonePush && window.phonePush(\(text))", completionHandler: nil)
+    }
+    // The token goes to the Mac beside the team files, and is rewritten whenever Apple gives us a new one.
+    func savePushToken(_ token: String) {
+        guard let folder = folderURL(), !token.isEmpty else { return }
+        let body: [String: Any] = ["v": 1, "token": token, "at": Int(Date().timeIntervalSince1970 * 1000)]
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let ok = folder.startAccessingSecurityScopedResource()
+            defer { if ok { folder.stopAccessingSecurityScopedResource() } }
+            var problem: NSError?
+            NSFileCoordinator().coordinate(writingItemAt: folder.appendingPathComponent("phone-push.json"), options: .forReplacing, error: &problem) { at in
+                try? data.write(to: at, options: .atomic)
+            }
+        }
     }
 
     // MARK: The team files

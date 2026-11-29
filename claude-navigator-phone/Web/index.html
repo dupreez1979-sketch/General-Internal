@@ -19,6 +19,9 @@
   .card { display:flex; align-items:center; gap:12px; width:100%; text-align:left; border:0; font:inherit; color:var(--ink); background:var(--bg); border-radius:16px; padding:12px 13px; margin-bottom:8px; min-height:62px; }
   .card:active, .row:active { opacity:.6; }
   .av.sm { width:28px; height:28px; font-size:11px; }
+  .row.rnote { border-left:3px solid var(--accent); background:rgba(0,0,0,.025); border-radius:12px; padding-left:10px; margin-bottom:4px; }
+  .row.rnote small { color:var(--accent); font-weight:700; }
+  .nbody { white-space:pre-wrap; line-height:1.5; padding:4px 2px 20px; }
   .av { width:40px; height:40px; border-radius:50%; color:#fff; font-weight:700; font-size:14px; display:grid; place-items:center; flex:none; background:var(--accent); }
   .card .tx { min-width:0; flex:1; } .card b { display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .card .s { display:block; font-size:13.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -292,6 +295,11 @@
       if (!send({ do: 'mailRun', id, name: 'calendar', input: { from: ymd(d), to: ymd(d) } })) waits[id]({ error: 'not in this version' }); });
   }
   window.driveMailRun = a => { if (a && waits[a.id]) waits[a.id](a); };
+  // Being told when a routine has something. iOS gives one chance to ask, so it is asked once, the first time
+  // this version opens, and never again. Saying no changes nothing else: the notes still wait in the app.
+  let push = { on: false, asked: ls.get('pushAsked') || '' };
+  window.phonePush = a => { push = { on: !!(a && a.on), asked: (a && a.asked) || '' }; if (push.asked) ls.set('pushAsked', push.asked); render(); };
+  setTimeout(() => { send({ do: 'pushState' }); if (!ls.get('pushAsked')) { ls.set('pushAsked', 'asking'); send({ do: 'pushAsk' }); } }, 2500);
   function agendaPaint(s) {
     if (!mailOn()) return; agendaLoad(false);
     ['Today', 'Tomorrow'].forEach((label, k) => { const list = agenda.days[k] || []; if (!list.length && (k === 1 || !agenda.at)) return;
@@ -327,6 +335,35 @@
       b.onclick = () => { ui.asked = null; chat(r.x.url, r.x.name); };
       s.append(b);
     }
+  }
+  // What a routine has told you. The Mac sends these across with the team; opening one shows what it said and
+  // offers to carry on in Claude, which is where the staff member is.
+  function notesPaint(s) {
+    const t = team(), list = (t && t.notes) || [];
+    if (!list.length) return;
+    s.append(el('div', 'sec', 'From your routines'));
+    for (const n of list.slice().reverse()) {
+      const b = el('button', 'row rnote'), st = (t.nodes || []).find(z => z.name === n.from);
+      const av = el('span', 'av sm', initials(n.from || 'R')); if (st && st.color) av.style.background = st.color;
+      const nm = el('div', 'nm', n.heading);
+      nm.append(el('span', '', [n.from, n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? ago(n.at) : ''].filter(Boolean).join(' \u00b7 ')));
+      b.append(av, nm, el('small', '', n.needs ? 'Answer' : 'Read'));
+      b.onclick = () => noteOpen(n, st);
+      s.append(b);
+    }
+  }
+  function noteOpen(n, st) {
+    const back = el('div', 'top'), x = el('button', 'ibtn', '\u2039'); x.onclick = () => { ui.note = null; render(); };
+    back.append(x, el('span', 'grow'));
+    const who = el('div', 'who'), av = el('span', 'av', initials(n.from || 'R')); if (st && st.color) av.style.background = st.color;
+    const tx = el('div'); tx.append(el('b', '', n.heading), el('span', '', [n.from, n.routine ? `\u201c${n.routine}\u201d` : ''].filter(Boolean).join(' \u00b7 ')));
+    who.append(av, tx);
+    const body = el('div', 'scroll'); body.append(Object.assign(el('div', 'nbody'), { textContent: n.what || '' }));
+    const go = el('button', 'ask last'); go.innerHTML = '<span></span>';
+    go.querySelector('span').textContent = n.link ? 'Carry on in this chat' : `Talk to the ${n.from || 'staff member'}`;
+    go.onclick = () => chat(n.link || (st && st.project && st.project.url) || 'https://claude.ai/new', n.from || 'Claude');
+    ui.note = n.id; ui.noteView = [back, who, body, go];
+    render();
   }
   function viewToday() {
     const t = team(), s = el('div', 'scroll'), list = (t && t.today) || [], chief = t && t.nodes.find(x => x.chief);
@@ -366,7 +403,7 @@
     }
     if (home.conv.length) { const cl = el('button', 'hclear', 'Clear These Answers'); cl.onclick = () => { home.conv = []; home.turns = []; render(); }; s.append(cl); }
     lastDriveCards(s);
-    if (!home.conv.length) { latelyPaint(s); agendaPaint(s); }
+    if (!home.conv.length) { notesPaint(s); latelyPaint(s); agendaPaint(s); }
     s.append(el('div', 'sec', 'Needs you'));
     for (const c of list) { const d = el('div', 'tcard'); d.append(el('span', 'pill', c.kind)); d.append(el('p', '', c.text)); s.append(d); }
     if (!list.length) s.append(el('div', 'hnone', 'Nothing needs you right now.'));
@@ -819,7 +856,8 @@
       const p = prof(); document.documentElement.style.setProperty('--accent', (p && p.color) || '#1B5A68');
       const t = team(), n = ui.staff && t && t.nodes.find(x => x.id === ui.staff);
       if (ui.tab === 'recent') ui.tab = 'today';          // (the Recent tab is gone: the home screen opens on where you left off)
-      parts = n ? viewStaff(n) : ui.tab === 'today' ? viewToday() : ui.tab === 'actions' ? viewActions() : viewTeam();
+      parts = ui.note && ui.noteView ? ui.noteView
+        : n ? viewStaff(n) : ui.tab === 'today' ? viewToday() : ui.tab === 'actions' ? viewActions() : viewTeam();
       if (ui.sheet) parts = parts.concat(sheet());
       if (ui.settings) parts = parts.concat(voiceSheet());
       if (ui.filing) parts = parts.concat(fileSheet());

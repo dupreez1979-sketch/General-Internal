@@ -9,6 +9,41 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!, KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const db = (path: string, init: RequestInit = {}) => fetch(`${URL_}/rest/v1/${path}`, { ...init, headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Prefer: "return=representation", ...(init.headers || {}) } });
+// ----- Telling his phone -----
+// Apple wants a short-lived token signed with the key he made in his developer account. The key itself is a
+// secret of this function and never leaves it; the push carries the routine's own words, which is what he asked
+// for, so they pass through Apple as any notification's words do. Nothing is sent if no phone has registered.
+const APNS = { key: () => Deno.env.get("APNS_KEY_P8") || "", kid: () => Deno.env.get("APNS_KEY_ID") || "", team: () => Deno.env.get("APNS_TEAM_ID") || "", topic: () => Deno.env.get("APNS_TOPIC") || "" };
+const b64url = (u: Uint8Array) => b64(u).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+let apnsJwt = { t: 0, v: "" };
+async function apnsToken(): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  if (apnsJwt.v && now - apnsJwt.t < 2400) return apnsJwt.v;                      // Apple refuses one older than an hour
+  const pem = APNS.key().replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  if (!pem || !APNS.kid() || !APNS.team()) return "";
+  const key = await crypto.subtle.importKey("pkcs8", unb64(pem), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const head = b64url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", kid: APNS.kid() })));
+  const body = b64url(new TextEncoder().encode(JSON.stringify({ iss: APNS.team(), iat: now })));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(`${head}.${body}`)));
+  apnsJwt = { t: now, v: `${head}.${body}.${b64url(sig)}` };
+  return apnsJwt.v;
+}
+// A note from a routine, to every phone this box has registered. A token Apple no longer knows is dropped.
+async function pushNote(sHash: string, title: string, body: string) {
+  try {
+    if (!APNS.topic()) return;
+    const rows = await (await db(`cos_push?s_hash=eq.${sHash}&select=id,token&limit=5`)).json().catch(() => []);
+    if (!Array.isArray(rows) || !rows.length) return;
+    const jwt = await apnsToken(); if (!jwt) return;
+    const payload = JSON.stringify({ aps: { alert: { title: title.slice(0, 120), body: body.slice(0, 300) }, sound: "default", "interruption-level": "active" }, from: "routine" });
+    for (const row of rows) {
+      const r = await fetch(`https://api.push.apple.com/3/device/${row.token}`, { method: "POST", headers: { authorization: `bearer ${jwt}`, "apns-topic": APNS.topic(), "apns-push-type": "alert", "apns-priority": "10" }, body: payload });
+      if (r.status === 410 || r.status === 400) await db(`cos_push?id=eq.${row.id}`, { method: "DELETE" }).catch(() => null);
+      else if (r.ok) await db(`cos_push?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ used_at: new Date().toISOString() }) }).catch(() => null);
+      console.log("mcp " + JSON.stringify({ push: r.status }));
+    }
+  } catch (e) { console.log("mcp " + JSON.stringify({ push: "failed" })); }
+}
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
 const b64 = (u: Uint8Array) => { let s = ""; for (const c of u) s += String.fromCharCode(c); return btoa(s); };
 const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -471,6 +506,7 @@ async function mcp(req: Request, secret: string) {
         await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 2 * 864e5).toISOString()}`, { method: "DELETE" });
         const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });
         if (!r.ok) return ok({ content: [{ type: "text", text: "It could not be passed to his app just now. Try again in a moment." }], isError: true });
+        await pushNote(sHash, note.from ? `${note.from}: ${note.routine || "a routine"}` : (note.routine || "A routine"), heading);
         return ok({ content: [{ type: "text", text: "Told him in his Chief of Staff app. It is at the top of his panel, marked as coming from a routine, and he can open it there and carry on talking to you. Do not also email him about this, and do not say he has read it." }] });
       }
       // A small question for his Mac. It is left for the app to collect, and this call waits (up to about 25 seconds)
@@ -695,7 +731,17 @@ async function app(req: Request, what: string) {
     const r = await db("cos_boxes", { method: "POST", body: JSON.stringify({ s_hash: body.s_hash, t_hash: body.t_hash, pub: body.pub, profiles: (Array.isArray(was) && was[0] && was[0].profiles) || [], ctx: (Array.isArray(was) && was[0] && was[0].ctx) || {} }) });
     return r.ok ? json({ ok: true }) : json({ error: "could not change it" }, 400);
   }
-  if (what === "unregister") { await db(`cos_boxes?s_hash=eq.${s}`, { method: "DELETE" }); await db(`cos_outcomes?s_hash=eq.${s}`, { method: "DELETE" }); return json({ ok: true }); }
+  // His phone's push token, handed over by his Mac (the phone never holds this address). An empty token forgets it.
+  if (what === "push") {
+    const tok = String(body.token || "").trim();
+    if (!tok) { await db(`cos_push?s_hash=eq.${s}`, { method: "DELETE" }); return json({ ok: true, forgotten: true }); }
+    if (!/^[0-9a-fA-F]{64,200}$/.test(tok)) return json({ error: "not a token" }, 400);
+    await db(`cos_push?s_hash=eq.${s}&created_at=lt.${new Date(Date.now() - 180 * 864e5).toISOString()}`, { method: "DELETE" }).catch(() => null);
+    const have = await (await db(`cos_push?s_hash=eq.${s}&token=eq.${tok}&select=id`)).json().catch(() => []);
+    if (!Array.isArray(have) || !have.length) await db("cos_push", { method: "POST", body: JSON.stringify({ s_hash: s, token: tok }) });
+    return json({ ok: true, ready: !!APNS.topic() });
+  }
+  if (what === "unregister") { await db(`cos_boxes?s_hash=eq.${s}`, { method: "DELETE" }); await db(`cos_outcomes?s_hash=eq.${s}`, { method: "DELETE" }); await db(`cos_push?s_hash=eq.${s}`, { method: "DELETE" }).catch(() => null); return json({ ok: true }); }
   return json({ error: "not found" }, 404);
 }
 

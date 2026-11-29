@@ -20293,6 +20293,8 @@ body { width: max-content !important; min-width: 0 !important; }
     try { doc.spend = { m: new Date().toISOString().slice(0, 7), mac: Math.round(fastCost(fastNow()) * 100) / 100, cap: fastCap() }; } catch (e) { /* the phone uses the usual limit */ }
     try { if (botAdvice.items && botAdvice.key === p.id + '|' + new Date().toDateString()) doc.advice = { at: botAdvice.at, items: botAdvice.items.slice(0, 3).map(i => ({ title: i.title, why: i.why })) }; } catch (e) { /* none today */ }
     if (active) { doc.today = botSuggestions().slice(0, 20).map(sg => ({ type: sg.type, kind: sg.kind, text: sg.text, name: sg.name || '' })); doc.todayAt = Date.now(); }
+    // What his routines have told him and he has not read: the phone shows these at the top, as the Mac does.
+    try { if (active) doc.notes = cosNotes.filter(x => !x.read).slice(-5).map(x => ({ id: x.id, at: x.at || 0, heading: String(x.heading || '').slice(0, 200), what: String(x.what || '').slice(0, 4000), from: x.from || '', routine: x.routine || '', link: x.link || '', needs: !!x.needs })); } catch (e) { /* none */ }
     return doc;
   }
   // What was done on the phone comes back here: each change is applied once.
@@ -20339,6 +20341,8 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       applied = applied.slice(-800); ls.set(PHONE_APPLIED, JSON.stringify(applied));
       if (chats || drives || notes) commit();
       try { phonePublish(); } catch (e) { /* published on the next change */ }
+      // The phone's push token, if it has left one: handed to the connector so a routine can reach the phone.
+      try { if (window.navigatorApp.phonePush) window.navigatorApp.phonePush(); } catch (e) { /* next time round */ }
       setTimeout(() => { try { window.navigatorApp.phoneApplied(applied); } catch (e) { /* told next time */ } }, 2500);   // (the new lists first, then the word that they are in)
       if (held) startNote(`phone: ${held} change${held === 1 ? '' : 's'} could not be placed yet`);
       const bits = [chats && `${chats} new chat${chats === 1 ? '' : 's'}`, drives && `${drives} conversation${drives === 1 ? '' : 's'} from your drive, kept in the Archive`, notes && `${notes} note${notes === 1 ? '' : 's'} turned into action${notes === 1 ? '' : 's'}`, dones && `${dones} marked done`, files && `${files} output${files === 1 ? '' : 's'} filed`].filter(Boolean);

@@ -1949,6 +1949,17 @@ ipcMain.handle('phone-changes', async (e) => {
   const dir = phoneDir(); if (!dir) return null;
   try { const t = await fs.promises.readFile(path.join(dir, 'phone-changes.json'), 'utf8'); return t.length < 2e6 ? JSON.parse(t) : null; } catch (err) { return null; }
 });
+ipcMain.handle('phone-push', async e => {
+  if (!fromOwnWindow(e)) return { ok: false };
+  const dir = phoneDir(); if (!dir) return { ok: false };
+  let token = '';
+  try { const t = await fs.promises.readFile(path.join(dir, 'phone-push.json'), 'utf8'); const o = JSON.parse(t); token = typeof o.token === 'string' ? o.token.trim() : ''; } catch (err) { return { ok: false }; }
+  if (!/^[0-9a-fA-F]{64,200}$/.test(token)) return { ok: false };
+  const c = connGet(); if (!c || !c.on) return { ok: false, off: true };
+  if (connTokenSent === token) return { ok: true, already: true };
+  try { const r = await connPost('push', { token }, c.t); if (r.ok) connTokenSent = token; return { ok: !!r.ok, ready: !!(r.data && r.data.ready) }; } catch (err) { return { ok: false }; }
+});
+let connTokenSent = '';
 ipcMain.handle('phone-applied', async (e, ids) => {
   if (!fromOwnWindow(e) || !Array.isArray(ids)) return false;
   const dir = phoneDir(); if (!dir) return false;

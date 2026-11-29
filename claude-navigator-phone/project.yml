@@ -13,6 +13,10 @@ targets:
       - path: Web
         type: folder
         buildPhase: resources
+    entitlements:
+      path: ClaudeNavigatorPhone.entitlements
+      properties:
+        aps-environment: production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dupreez.claude-navigator-phone
