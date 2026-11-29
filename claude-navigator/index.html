@@ -3037,9 +3037,16 @@
       const sigOf = () => { const a = []; walk(state.tree, n => a.push(n.id, n.type, n.name, n.url || '', n.path || '')); return a.join('\u0001'); };
       const order = nodes.map(n => n.id + '>' + (n.parentId || '')).join('\u0001');
       if (!trash.length && fsState.sig && fsState.sig === sigOf() + order) return;
+      const sent = trash.slice();
       const res = await window.navigatorApp.fsApply({ nodes, trash });
       if (!res || res.unreachable) { if (res) { fsState.suspect = true; fsState.pullAfter = true; } return; }
-      ls.set(FS_TRASH, '[]');
+      // Only what was handed over is dropped, and only when it was written. Emptying the whole queue threw away
+      // anything deleted while this was running, and emptying it after a failed write left the file on disk with
+      // nothing pointing at it, so the next read of the folder brought it back as something new.
+      if (!(res.errors && res.errors.length)) {
+        let queued = []; try { queued = JSON.parse(ls.get(FS_TRASH)) || []; } catch (e) { queued = []; }
+        ls.set(FS_TRASH, JSON.stringify(queued.filter(x => !sent.includes(x)).slice(-200)));
+      }
       let removed = false;
       for (const [id, v] of Object.entries(res.map || {})) {
         const n = nodeOf(id);
@@ -5838,14 +5845,19 @@
         ? `Delete the folder \u201c${n.name}\u201d and ${what}? Chats and outputs in it stay in Claude.`
         : `Remove \u201c${n.name}\u201d and ${what} from this folder? They stay in Claude.`))) return;
     }
+    // Those questions are dialogs, and the app keeps running while one is open: a read from disk, a change from
+    // the phone or a tidy can move this item or replace the list it sits in. Where it was when we asked is not
+    // where it is now, and the old position would delete whatever has taken its place.
+    const at = locate(id);
+    if (!at) return;
     snap();
-    forgetAttachment(n, loc.parent);
+    forgetAttachment(n, at.parent);
     queueTrash([n]);
     if (state.loc.kind === 'folder' && state.loc.id && contains(id, state.loc.id)) {
-      state.loc = { kind: 'folder', id: loc.parent ? loc.parent.id : null };
+      state.loc = { kind: 'folder', id: at.parent ? at.parent.id : null };
       nav.hist[nav.pos] = state.loc;
     }
-    loc.list.splice(loc.index, 1);
+    at.list.splice(at.index, 1);
     if (state.browseSel === id) state.browseSel = null;
     commit();
     if (askedAboutFiles) toast(`Moved \u201c${n.name}\u201d to the Trash. Restore it from the Trash if you need it back.`);
@@ -5952,9 +5964,13 @@
     if (!ids.length) return false;
     if (t.zone === 'into' && ids.every(id => parentIdOf(id) === t.id)) return false;    // already there
     snap();
-    const nodes = ids.map(id => { const l = locate(id); l.list.splice(l.index, 1); return l.node; });
-    if (t.zone === 'into' || !t.id) nodes.forEach(n => insertInto(t.id, n));
-    else { const tgt = locate(t.id); tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, ...nodes); }
+    // Taken out of the tree first, so the target's position is right. If the target has gone meanwhile, they go
+    // to the top level: anywhere you can see them, rather than into no list at all with nothing said.
+    const nodes = ids.map(id => { const l = locate(id); if (!l) return null; l.list.splice(l.index, 1); return l.node; }).filter(Boolean);
+    if (!nodes.length) { undoStack.pop(); return false; }
+    const tgt = (t.zone === 'into' || !t.id) ? null : locate(t.id);
+    if (tgt) tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, ...nodes);
+    else nodes.forEach(n => insertInto(t.zone === 'into' ? t.id : null, n));
     return true;
   }
   function moveManyPrompt(ids) {
@@ -6302,11 +6318,9 @@
     const intoFolder = t.zone === 'into' || !t.id;
     if (intoFolder && t.id && nodeOf(t.id) && nodeOf(t.id).type === 'link') { undoStack.pop(); return; }          // (a chat holds nothing)
     const rest = nodes;
-    if (intoFolder) rest.forEach(n => insertInto(t.id, n));
-    else {
-      const tgt = locate(t.id);
-      tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, ...rest);
-    }
+    const tgt = intoFolder ? null : locate(t.id);
+    if (tgt) tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, ...rest);
+    else rest.forEach(n => insertInto(intoFolder ? t.id : null, n));
     commit();
     const f = intoFolder ? nodeOf(t.id) : (locate(t.id) || {}).parent;
     const what = nodes.length === 1 ? `\u201c${nodes[0].name}\u201d` : `${nodes.length} items`;
@@ -7242,6 +7256,7 @@
     if (srcId) {
       if (t.id && contains(srcId, t.id)) return;
       const src = locate(srcId);
+      if (!src) return;                                                             // gone while the drag was in the air
       if (t.zone === 'into' && (src.parent ? src.parent.id : null) === t.id) return; // already there
       snap();
       src.list.splice(src.index, 1);
@@ -7254,11 +7269,9 @@
       node.autoName = true;
       isNew = true;
     }
-    if (t.zone === 'into') insertInto(t.id, node);
-    else {
-      const tgt = locate(t.id);
-      tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, node);
-    }
+    const tgt = t.zone === 'into' ? null : locate(t.id);
+    if (tgt) tgt.list.splice(tgt.index + (t.zone === 'after' ? 1 : 0), 0, node);
+    else insertInto(t.zone === 'into' ? t.id : null, node);
     commit();
     if (isNew) startRename(node.id, browseItemEl(node.id) ? browseEl : treeEl);
   }
