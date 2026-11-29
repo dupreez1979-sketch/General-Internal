@@ -5305,7 +5305,7 @@
     const link = addLink(a.folderId, realTitle(title), url, { autoName: true });
     if (a.kind !== 'chat' && a.kind !== 'project') { link.as = a.kind === 'artifactChat' ? 'artifact' : a.kind; save(); renderSide(); }
     // Into a staff folder, an output goes under Working files: that folder is their work, not what it made.
-    try { const home = nodeOf(a.folderId); if (home && home.staffId && isOutputItem(link) && kindOf(link) !== 'designsystem') { const w = worksFolder(home); if (w) { home.children = (home.children || []).filter(x => x !== link); (w.children || (w.children = [])).push(link); save(); renderSide(); } } } catch (e) { /* it stays where it was put */ }
+    try { const home = nodeOf(a.folderId); if (isStaffHome(home) && isOutputItem(link) && kindOf(link) !== 'designsystem') { const w = worksFolder(home); if (w) { home.children = (home.children || []).filter(x => x !== link); (w.children || (w.children = [])).push(link); save(); renderSide(); } } } catch (e) { /* it stays where it was put */ }
     if (a.linkMail) { try { linkAdd(a.linkMail.ref, Object.assign({ t: 'action', key: `node:${link.id}`, id: link.id, name: link.name }, a.linkMail.tie || {})); } catch (e) { /* the work is still there */ } }
     if (a.design) { link.design = dsMark(a.design.type, a.design.staff); save(); setTimeout(() => { try { if (nodeOf(link.id) && dsShowing(link)) dsCapture(link, true); dsRepaint(); } catch (e) { /* moved on */ } }, 9000); }
     toast(`Saved in ${nodeOf(a.folderId).name}`, true);
@@ -10207,6 +10207,15 @@
     return w;
   }
   const inWorks = id => { for (let x = id && nodeOf(id); x; x = nodeOf(parentIdOf(x.id))) { if (x.worksFolder) return x; if (x.staffId || x.team || x.profile) return null; } return null; };
+  // A staff folder is found two ways, and older ones only have the second: a staffId written on the folder,
+  // or the team's own folderId pointing at it. Looking for the first alone missed every folder made before
+  // that property existed, which was most of them.
+  function isStaffHome(f) {
+    if (!f || f.type !== 'folder') return false;
+    if (f.staffId) return true;
+    try { for (const t of Object.values((typeof cos !== 'undefined' && cos.teams) || {})) for (const n of (t.nodes || [])) if (n.folderId === f.id) return true; } catch (e) { /* the team has not loaded */ }
+    return false;
+  }
   // Outputs sitting among the work (they were lifted out of their chat when sub-items went away) move into
   // Working files. A design system stays where it is: it is reference, not something the work produced.
   function tidyWorks() {
@@ -10215,7 +10224,7 @@
     // that property existed, which was most of them.
     const staffFolders = new Map();
     try {
-      walk(rootList(), n => { if (n.type === 'folder' && n.staffId) staffFolders.set(n.id, n); });
+      walk(rootList(), n => { if (isStaffHome(n)) staffFolders.set(n.id, n); });
       for (const t of Object.values((typeof cos !== 'undefined' && cos.teams) || {})) for (const n of (t.nodes || [])) {
         const f = n.folderId && nodeOf(n.folderId);
         if (f && f.type === 'folder') staffFolders.set(f.id, f);
@@ -20413,6 +20422,15 @@ body { width: max-content !important; min-width: 0 !important; }
   // What was done on the phone comes back here: each change is applied once.
   const PHONE_APPLIED = 'claudeNavigator.phoneApplied';
   let phoneMerging = false;
+  // Hands the phone's push token to the connector. The main process reads the file the phone wrote and only
+  // posts a token it has not already sent, so calling this often costs nothing.
+  async function phoneTokenOver() {
+    try {
+      if (!window.navigatorApp || !window.navigatorApp.phonePush) return;
+      const r = await window.navigatorApp.phonePush();
+      if (r && r.ok && !r.already && !phoneTokenOver.said) { phoneTokenOver.said = true; toast('Your phone can now be reached by a routine, even when this app is shut.', null, 'done'); }
+    } catch (e) { /* next time round */ }
+  }
   async function phoneMerge() {
     if (!isApp || SOLO || phoneMerging || !window.navigatorApp || !window.navigatorApp.phoneChanges) return;
     phoneMerging = true;
@@ -20422,6 +20440,9 @@ body { width: max-content !important; min-width: 0 !important; }
       try { if (got && got.use && typeof got.use.m === 'string') ls.set('claudeNavigator.phoneUse', JSON.stringify({ m: got.use.m.slice(0, 7), cost: Math.max(0, Math.min(1000, +got.use.cost || 0)), n: +got.use.n || 0 })); } catch (e) { /* counted next time */ }
       let applied = []; try { applied = JSON.parse(ls.get(PHONE_APPLIED) || '[]'); } catch (e) { applied = []; }
       const seen = new Set(applied), fresh = list.filter(c => c && typeof c.id === 'string' && !seen.has(c.id)).slice(0, 100);
+      // The phone's push token, if it has left one. Every time round, not only when the phone has sent
+      // changes: a phone that is simply switched on and never touched still has to be reachable.
+      phoneTokenOver();
       if (!fresh.length) { if (list.length && !phoneMerge.told) { phoneMerge.told = true; window.navigatorApp.phoneApplied(applied); } return; }
       let chats = 0, dones = 0, files = 0, drives = 0, notes = 0;
       let held = 0, asked = 0;
@@ -20454,8 +20475,6 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       applied = applied.slice(-800); ls.set(PHONE_APPLIED, JSON.stringify(applied));
       if (chats || drives || notes) commit();
       try { phonePublish(); } catch (e) { /* published on the next change */ }
-      // The phone's push token, if it has left one: handed to the connector so a routine can reach the phone.
-      try { if (window.navigatorApp.phonePush) window.navigatorApp.phonePush(); } catch (e) { /* next time round */ }
       setTimeout(() => { try { window.navigatorApp.phoneApplied(applied); } catch (e) { /* told next time */ } }, 2500);   // (the new lists first, then the word that they are in)
       if (held) startNote(`phone: ${held} change${held === 1 ? '' : 's'} could not be placed yet`);
       const bits = [chats && `${chats} new chat${chats === 1 ? '' : 's'}`, drives && `${drives} conversation${drives === 1 ? '' : 's'} from your drive, kept in the Archive`, notes && `${notes} note${notes === 1 ? '' : 's'} turned into action${notes === 1 ? '' : 's'}`, dones && `${dones} marked done`, files && `${files} output${files === 1 ? '' : 's'} filed`].filter(Boolean);
@@ -20475,6 +20494,12 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     if (after === before) toast('Up to date. Nothing new from your phone, and the latest has been sent to it.');
   }
   if (isApp && !SOLO) { setTimeout(phoneMerge, 6000); setInterval(phoneMerge, 60000); addEventListener('focus', () => setTimeout(phoneMerge, 800)); }
+  // Outputs that landed among the work since the app opened move into Working files quietly, at most once a minute.
+  addEventListener('focus', () => {
+    if (Date.now() - (tidyWorks.last || 0) < 60000) return;
+    tidyWorks.last = Date.now();
+    try { if (tidyWorks()) { save(); renderAll(); } } catch (e) { /* they stay where they are */ }
+  });
   function phonePublish() {
     if (!isApp || SOLO || !window.navigatorApp || !window.navigatorApp.phonePublish) return;
     const docs = {}, ap = activeProfile();
