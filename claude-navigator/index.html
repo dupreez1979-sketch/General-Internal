@@ -8878,13 +8878,14 @@
   // The staff member's folder (made the first time it is needed).
   function staffFolder(n, p = activeProfile()) {
     const have = n.folderId && nodeOf(n.folderId);
-    if (have && have.type === 'folder') return have;
+    if (have && have.type === 'folder') { try { tidyOne(have); } catch (e) { /* they stay where they are */ } return have; }
     if (!p) return null;
     const team = teamFolderFor(p);
     let f = team.children.find(x => x.type === 'folder' && x.staffId === n.id);
     if (!f) { f = Object.assign(Folder(n.name || 'Staff member'), { staffId: n.id }); team.children.push(f); }
     n.folderId = f.id;
     save(); saveCos();
+    try { tidyOne(f); } catch (e) { /* they stay where they are */ }
     return f;
   }
   // What a staff member has to do (or their skills): the chats and links in their folder. Files kept there (an
@@ -10231,15 +10232,20 @@
       }
     } catch (e) { return 0; }
     let moved = 0;
-    for (const f of staffFolders.values()) {
-      const loose = (f.children || []).filter(x => x.type === 'link' && isOutputItem(x) && kindOf(x) !== 'designsystem');
-      if (!loose.length) continue;
-      const w = worksFolder(f); if (!w) continue;
-      f.children = (f.children || []).filter(x => !loose.includes(x));
-      w.children = (w.children || []).concat(loose);
-      moved += loose.length;
-    }
+    for (const f of staffFolders.values()) moved += tidyOne(f);
     return moved;
+  }
+  // One person's folder. Called wherever that folder is handed out, so whether the app recognises it as a
+  // staff folder never comes into it: by then we are holding it.
+  function tidyOne(f) {
+    if (!f || f.type !== 'folder') return 0;
+    const loose = (f.children || []).filter(x => x.type === 'link' && isOutputItem(x) && kindOf(x) !== 'designsystem');
+    if (!loose.length) return 0;
+    const w = worksFolder(f); if (!w) return 0;
+    f.children = (f.children || []).filter(x => !loose.includes(x));
+    (w.children || (w.children = [])).push(...loose);
+    save();
+    return loose.length;
   }
   function runSkillItem(id) {
     const it = nodeOf(id);
