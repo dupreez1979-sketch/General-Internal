@@ -2424,7 +2424,7 @@
     <button class="tb" id="bExternal" data-tb="bExternal" title="Open in your web browser"><span data-icon="external"></span></button>
     <button class="tb" id="bFolderRef" data-tb="bFolderRef" title="Company Folders: choose a folder and its location goes into the chat (and is copied), so you can tell Claude where to save or find things"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.8 4.2a1 1 0 011-1h3.1l1.4 1.5h5.9a1 1 0 011 1v6.6a1 1 0 01-1 1H2.8a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 7.2v3.6M6.2 9h3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="t">Folders</span></button>
     <button class="tb" id="bDesign" data-tb="bDesign" title="Save to the Design Studio: what is on screen in Claude is saved as a design, in the folder you choose. Nothing to type."><svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2.5" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9.5" width="5" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9.5" width="5" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="t">Save Design</span></button>
-    <button class="tb" id="bSendTo" data-tb="bSendTo" title="Send To: Claude hands what this chat worked out (emails, meetings, calendar changes, actions) to this app for you to approve. Select words first to send only those."><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 8l11-5-4 11-2.2-4.4zM7.3 9.6l3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="t">Send To</span></button>
+    <button class="tb" id="bSendTo" data-tb="bSendTo" title="Hand Over: Claude hands what this chat worked out (emails, meetings, calendar changes, actions) to this app for you to approve. Nothing is sent. Select words first to hand over only those."><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 8l11-5-4 11-2.2-4.4zM7.3 9.6l3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="t">Hand Over</span></button>
     <button class="tb" id="bNewChat" data-tb="bNewChat" title="New Chat (Ctrl+N)"><span data-icon="compose"></span></button>
     <button class="tb" id="bMore" title="More: new chat, reload, open in your web browser"></button>
     <button class="tb" id="bNewMenu" data-tb="bNewMenu" title="New: a chat, doc, slides, design, project, folder or file here"><span data-icon="plus"></span></button>
@@ -11120,7 +11120,7 @@
   function cosSearchBox(t) {
     const wrap = document.createElement('div');
     wrap.className = 'cos-search';
-    wrap.innerHTML = `<input id="cosSearch" type="search" placeholder="Search the team" spellcheck="false" autocomplete="off"><div class="cos-results" hidden></div>`;
+    wrap.innerHTML = `<input id="cosSearch" type="search" placeholder="Search people and their work" spellcheck="false" autocomplete="off"><div class="cos-results" hidden></div>`;
     const inp = wrap.querySelector('input'), res = wrap.querySelector('.cos-results');
     inp.title = 'Search staff, their work, skills and routines (⌘F)\nWords must all match; "exact phrase"; OR; -word leaves it out';
     inp.value = cosUi.search || '';
@@ -11132,7 +11132,13 @@
       if (!q || !t) { res.hidden = true; return; }
       hits = cosSearchHits(t, q);
       at = Math.min(at, Math.max(0, hits.length - 1));
-      if (!hits.length) { const e = document.createElement('div'); e.className = 'none'; e.textContent = 'Nothing in this team matches.'; res.appendChild(e); }
+      if (!hits.length) {
+        const e = document.createElement('div'); e.className = 'none';
+        e.textContent = 'Nothing in this team matches. ';
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'ln'; b.textContent = 'Search all your folders instead';
+        b.addEventListener('mousedown', ev => { ev.preventDefault(); const was = inp.value; cosUi.search = ''; setApp('folders'); setTimeout(() => { const f = $('search'); if (f) { f.value = was; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); } }, 200); });
+        e.appendChild(b); res.appendChild(e);
+      }
       hits.slice(0, 50).forEach((h, i) => {
         const r = document.createElement('div');
         r.className = 'hit' + (i === at ? ' on' : '');
@@ -11247,7 +11253,7 @@ body { width: max-content !important; min-width: 0 !important; }
     if (cosUi.tab === 'routines') return cosNewRoutine(n);
   }
   const COS_KEYS = [
-    ['\u2318F or /', 'Search the team'],
+    ['\u2318F or /', 'Search people and their work'],
     ['\u2190 \u2192 \u2191 \u2193', 'Move around the org chart'],
     ['Return', 'Open the selected person\u2019s page'],
     ['Esc', 'Back to the team'],
@@ -13510,7 +13516,7 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     return w;
   }
-  const mailPopped = () => mailState.pane !== true || sideHas('mail');
+  const mailPopped = () => mailState.pane === false || sideHas('mail');     // the pane is on unless he turned it off
   const calOn = () => currentApp === 'cal' || sideHas('cal');
   const MAIL_ORDER = ['inbox', 'drafts', 'sentitems', 'archive', 'deleteditems', 'junkemail', 'outbox'];
   const MAIL_HIDE = /^(conversation history|sync issues|rss feeds|rss subscriptions|conflicts|local failures|server failures)$/i;
@@ -14440,7 +14446,7 @@ body { width: max-content !important; min-width: 0 !important; }
       tool('flag', flagged ? 'Clear Flag' : 'Flag', flagged ? 'Clear the flag' : 'Flag for follow-up', () => mailAct(m, 'flag'), { off: none, on: flagged }).classList.add('ico');
       { const pb = tool('fwdpdf', 'Forward as a PDF', 'Forward as a PDF: the email is attached to a new message as a PDF', () => mailForwardPdf(m), { off: none }); pb.classList.add('ico'); pb.dataset.k = 'fwdpdf'; }
       const c = claraOpenCount();
-      const mb = document.createElement('button'); mb.className = 'tb ico mail-more'; mb.innerHTML = UI.more; mb.title = 'More: Reply All, Forward, Mark as Unread, Send To, Clara, Unread Only, Conversations, Check for New Mail';
+      const mb = document.createElement('button'); mb.className = 'tb ico mail-more'; mb.innerHTML = UI.more; mb.title = 'More: Reply All, Forward, Mark as Unread, Hand Over, Clara, Unread Only, Conversations, Check for New Mail';
       mb.addEventListener('click', e => {
         const r0 = e.currentTarget.getBoundingClientRect();
         showMenu(r0.left, r0.bottom + 4, [
@@ -14449,7 +14455,7 @@ body { width: max-content !important; min-width: 0 !important; }
           { label: 'Forward as a PDF', disabled: none, run: () => mailForwardPdf(m) },
           '-',
           { label: m && !m.isRead ? 'Mark as Read' : 'Mark as Unread', disabled: none, run: () => mailAct(m, 'read', !m.isRead) },
-          { label: 'Send To\u2026', disabled: none, run: () => mailSendTo(m, r0.left, r0.bottom + 4) },
+          { label: 'Hand Over\u2026', disabled: none, run: () => mailSendTo(m, r0.left, r0.bottom + 4) },
           '-',
           { label: c ? `Clara (${c})\u2026` : 'Clara\u2026', run: () => claraPanel() },
           { label: 'Unread Only', checked: !!mailUi.onlyUnread, run: () => { mailUi.onlyUnread = !mailUi.onlyUnread; mailRenderMain(); } },
@@ -14472,7 +14478,7 @@ body { width: max-content !important; min-width: 0 !important; }
     tool('forward', 'Forward', `Forward this message (${K.mod}J)`, () => mailCompose('forward', m), { off: none });
     { const pb = tool('fwdpdf', 'Forward as a PDF', 'Forward as a PDF: the email is attached to a new message as a PDF', () => mailForwardPdf(m), { off: none }); pb.classList.add('ico'); pb.dataset.k = 'fwdpdf'; }
     { const cb = document.createElement('button'); cb.className = 'tb clara-btn'; const c = claraOpenCount(); cb.innerHTML = `${mailToolIcon('hand')}<span class="t">Clara</span><i class="n"${c ? '' : ' hidden'}>${c || ''}</i>`; cb.title = 'What Clara is arranging: each meeting and where it is up to'; cb.addEventListener('click', () => claraPanel()); into.appendChild(cb); }
-    tool('hand', 'Send To', 'Send this email on: to a staff member, a folder, the calendar, monday.com or a document', e => { const r0 = e.currentTarget.getBoundingClientRect(); mailSendTo(m, r0.left, r0.bottom + 4); }, { off: none }).classList.add('mail-sendto');
+    tool('hand', 'Hand Over\u2026', 'Hand this email on: to a staff member, a folder, the calendar, monday.com or a document. Nothing is sent.', e => { const r0 = e.currentTarget.getBoundingClientRect(); mailSendTo(m, r0.left, r0.bottom + 4); }, { off: none }).classList.add('mail-sendto');
     const quiet = b => { if (b) b.classList.add('ico'); return b; };          // (named buttons are for what you use most; the rest are icons with a tip)
     if (into === acts) tool('sync', 'Sync', 'Check for new mail', () => { if (acc) mailLoadFolders(acc).then(mailSideRender); else if (everyone) Promise.all(mailVisible().map(a => mailLoadFolders(a))).then(mailSideRender); mailLoadMessages(true, true); toast('Checking for new mail…'); });
     quiet(tool('move', 'Move', 'Move to another folder', e => { const r0 = e.currentTarget.getBoundingClientRect(); showMenu(r0.left, r0.bottom + 4, mailAllFolders((m && m._acc) || s.acc).filter(z => z.f.id !== s.folder).map(z => ({ label: ' '.repeat(z.depth) + z.f.displayName, run: () => (many() ? mailBulk('move', z.f) : mailAct(m, 'move', z.f)) }))); }, { off: noneB }));
@@ -14520,7 +14526,7 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     sr.addEventListener('search', () => { if (!sr.value && mailUi.search) mailSearch(''); });
     head.appendChild(sr);
-    const paneOn = mailState.pane === true;
+    const paneOn = mailState.pane !== false;          // on unless he has turned it off: a click that shows nothing reads as broken
     const pn = document.createElement('button'); pn.className = 'tb mail-pane-btn' + (paneOn ? ' on' : ''); pn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9.5 3v10" stroke="currentColor" stroke-width="1.4"/></svg>';
     pn.title = paneOn ? 'Reading pane is on: a message opens beside the list. Click to turn it off (messages then open in a pop-up, and the list shows columns).' : 'Reading pane is off: a message opens in a pop-up. Click to show it beside the list.';
     pn.addEventListener('click', () => { mailState.pane = !paneOn; mailSave(); mailRenderMain(); });
@@ -14832,7 +14838,7 @@ body { width: max-content !important; min-width: 0 !important; }
       { label: 'Save to Downloads', run: () => mailSaveFiles([a], 'downloads') },
     ];
     if (all.length > 1) items.push({ label: `Save All ${all.length} in a Folder…`, run: () => mailSaveFiles(all) }, { label: `Save All ${all.length} to Downloads`, run: () => mailSaveFiles(all, 'downloads') });
-    items.push({ label: 'Forward the Email With Its Files', run: () => mailCompose('forward', mailUi.msg) }, { label: 'Send To…', run: () => mailSendTo(mailUi.msg, x, y) }, { label: 'Copy the File Name', run: () => { try { navigator.clipboard.writeText(a.name); } catch (e) { /* no clipboard */ } } });
+    items.push({ label: 'Forward the Email With Its Files', run: () => mailCompose('forward', mailUi.msg) }, { label: 'Hand Over…', run: () => mailSendTo(mailUi.msg, x, y) }, { label: 'Copy the File Name', run: () => { try { navigator.clipboard.writeText(a.name); } catch (e) { /* no clipboard */ } } });
     showMenu(x, y, items);
   }
   function mailWhoMenu(ea, all, x, y) {
@@ -14948,7 +14954,7 @@ body { width: max-content !important; min-width: 0 !important; }
       { label: 'Move to', key: '▸', run: () => showMenu(lastMenuX, lastMenuY, mailAllFolders(m._acc || s.acc).filter(z => z.f.id !== s.folder).map(z => ({ label: ' '.repeat(z.depth) + z.f.displayName, run: () => mailAct(m, 'move', z.f) }))) },
       { label: 'Delete', run: () => mailAct(m, 'delete') },
       '-',
-      { label: 'Send To', key: '▸', run: () => mailSendTo(m, lastMenuX, lastMenuY) },
+      { label: 'Hand Over…', key: '▸', run: () => mailSendTo(m, lastMenuX, lastMenuY) },
       !(m._acc || s.acc).includes('>') && m.from && m.from.emailAddress && '-',
       !(m._acc || s.acc).includes('>') && m.from && m.from.emailAddress && { label: 'Make a Rule for This Sender\u2026', run: () => mailRules(mailAccById(m._acc || s.acc), { fromAddresses: [m.from] }) },
     ].filter(Boolean));
@@ -15640,8 +15646,8 @@ body { width: max-content !important; min-width: 0 !important; }
       C.fields = fields; mailDraftWith(C, m, { auto: true }); }
   }
 
-  // ===== Joining the apps up: Send To, links, and Related =====
-  // One menu, Send To, puts what you are looking at somewhere else: a staff member, a folder, the calendar,
+  // ===== Joining the apps up: Hand Over, links, and Related =====
+  // One menu, Hand Over, puts what you are looking at somewhere else: a staff member, a folder, the calendar,
   // monday.com, a Word document. Whatever it makes remembers where it came from (a link, kept on this Mac), and the
   // Related strip on an email shows those links beside the other mail and meetings with the same person.
   // Nothing is written anywhere (monday.com, a document, the calendar) until you have seen it and confirmed.
@@ -16270,8 +16276,8 @@ body { width: max-content !important; min-width: 0 !important; }
     hd.appendChild(box);
   }
 
-  // ===== From a chat, the other way: Send To an email or the calendar =====
-  // When you have worked something out with Claude in a chat (an email to send, dates for a meeting), Send To in the
+  // ===== From a chat, the other way: hand over an email or the calendar =====
+  // When you have worked something out with Claude in a chat (an email to send, dates for a meeting), Hand Over in the
   // chat's toolbar asks Claude, in that same chat, to lay it out plainly; the app reads that and opens the email or
   // meeting filled in, for you to check. Nothing is sent or saved until you do it. If Claude's answer cannot be
   // read, select the words in the chat and use "the selected words" instead.
@@ -17725,6 +17731,18 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     if (wasBeside && sideCan(prev) && !sideHas(prev)) sideOpen(prev, !!sideState.app);
   }
+  // Pressing the app you are already in takes you back to its first screen. It did nothing, so once you were
+  // inside a staff member the only way out was a small arrow in the header.
+  function dockHome(k) {
+    try {
+      if (k === 'cos') {
+        if (!(cosUi.page || cosUi.sel || cosUi.adding || cosUi.setupFor)) return;
+        cosUi.page = null; cosUi.sel = null; cosUi.adding = false; cosUi.setupFor = null; renderCos();
+      } else if (k === 'folders') {
+        if (state.loc.kind !== 'folder' || state.loc.id) go({ kind: 'folder', id: null });
+      }
+    } catch (e) { /* it stays where it is */ }
+  }
   function dockRender() {
     try { profileSubPaint(); } catch (e) { /* starting up */ }
     const d = $('dock');
@@ -17746,7 +17764,7 @@ body { width: max-content !important; min-width: 0 !important; }
           if (dockIsMain(k)) return toast(`${label} is the main app. Double-click another app to open that beside it.`);
           return dockClick(k, e);
         }
-        dockTimer = setTimeout(() => { if (!dockIsMain(k)) dockMain(k); }, 240);
+        dockTimer = setTimeout(() => { if (!dockIsMain(k)) return dockMain(k); dockHome(k); }, 240);
       });
       if (k !== 'actions') appDragWire(b, k === 'folders' ? 'navigator' : k, 'y');
       d.appendChild(b);
@@ -18324,9 +18342,19 @@ body { width: max-content !important; min-width: 0 !important; }
       const t = cosTeam();
       if (t && /\/chat\//.test(pathOf(u) || '') && t.botChat !== u) { t.botChat = u; saveCos(); }
     };
-    botView.addEventListener('dom-ready', () => { botViewReady = true; host.querySelector('.bot-wait').hidden = true; note(); botFlush(); if (botS.chat) botFocus(); });
+    botView.addEventListener('dom-ready', () => { botViewReady = true; host.querySelector('.bot-wait').hidden = true; note(); botFlush(); botFit(); if (botS.chat) botFocus(); });
+    try { new ResizeObserver(() => botFit()).observe(host); } catch (e) { /* it is sized on opening */ }
     ['did-navigate', 'did-navigate-in-page'].forEach(ev => botView.addEventListener(ev, note));
     return botView;
+  }
+  // Claude's own page will not lay out below about 960px, so in a panel narrower than that it ran off the
+  // right edge with no way to scroll to it. Zoomed to fit, it is readable at any width the panel can be.
+  function botFit() {
+    try {
+      const host = $('cosBot').querySelector('.bot-view'); if (!host || !botView) return;
+      const w = host.clientWidth; if (!w) return;
+      botView.setZoomFactor(Math.max(0.55, Math.min(1, w / 960)));
+    } catch (e) { /* it stays as it is */ }
   }
   const botExec = code => { try { return botView && botViewReady ? botView.executeJavaScript(code) : Promise.reject(new Error('not ready')); } catch (e) { return Promise.reject(e); } };
   const botFocus = () => botExec(FOCUS_COMPOSER).catch(() => {});
@@ -19543,8 +19571,8 @@ body { width: max-content !important; min-width: 0 !important; }
     if (!v) { e.a = 'Claude\u2019s chat opens in the desktop app.'; e.fail = true; return finish(); }
     const p = activeProfile(), first = botS.ruled !== v;
     const text = [first ? `I am asking you through the Chief of Staff panel in Claude Navigator. You are my Chief of Staff${p ? ' at ' + p.name : ''}. Keep answers short and plain. Emails and invitations are only ever drafts for me to check and send myself. Australian English, and no long dashes.\n\n${whoIAm(null, true)}\n\nWhere things are right now:\n${botNotes()}` : '', e.ctx ? `In front of me: ${e.ctx.text}` : '', e.ask].filter(Boolean).join('\n\n');
-    e.a = 'Asked in Claude\u2019s chat, which is open here. The answer will appear in the chat.'; e.acts = []; e.noAct = true; e.busy = false;
-    botS.chat = true; cosBotRender();
+    e.a = 'Asked in Claude\u2019s chat. The answer appears there, and Show the Chat below opens it.'; e.acts = []; e.noAct = true; e.busy = false;
+    cosBotRender();
     let tries = 0;
     const send = () => { let ready = true; try { v.getURL(); } catch (er) { ready = false; }
       if (!ready || !botViewReady) { if (++tries < 40) setTimeout(send, 700); return; }
@@ -21120,7 +21148,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   const TB_ITEMS = {
     nav: 'Back and Forward', title: 'Title and Path', viewSeg: 'Icons or List', libFilterBtn: 'Filter', libSelectBtn: 'Select',
     splitBtn: 'Split View', bRefreshLib: 'Refresh from Claude', bReload: 'Reload',
-    save: 'Save', bExternal: 'Open in Browser', bFolderRef: 'Company Folders for the Chat', bDesign: 'Save to the Design Studio', bSendTo: 'Send To (This App)', bNewChat: 'New Chat', bNewMenu: 'New Item', search: 'Search',
+    save: 'Save', bExternal: 'Open in Browser', bFolderRef: 'Company Folders for the Chat', bDesign: 'Save to the Design Studio', bSendTo: 'Hand Over to This App', bNewChat: 'New Chat', bNewMenu: 'New Item', search: 'Search',
   };
   const TB_DEFAULT = Object.keys(TB_ITEMS);
   const isGap = id => /^(flex|space)-\w+$/.test(id);
