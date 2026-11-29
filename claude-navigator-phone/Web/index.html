@@ -297,8 +297,8 @@
   window.driveMailRun = a => { if (a && waits[a.id]) waits[a.id](a); };
   // Being told when a routine has something. iOS gives one chance to ask, so it is asked once, the first time
   // this version opens, and never again. Saying no changes nothing else: the notes still wait in the app.
-  let push = { on: false, asked: ls.get('pushAsked') || '' };
-  window.phonePush = a => { push = { on: !!(a && a.on), asked: (a && a.asked) || '' }; if (push.asked) ls.set('pushAsked', push.asked); render(); };
+  let push = { on: false, asked: ls.get('pushAsked') || '', why: '', folder: true };
+  window.phonePush = a => { push = { on: !!(a && a.on), asked: (a && a.asked) || '', why: (a && a.why) || '', folder: !!(a && a.folder) }; if (push.asked) ls.set('pushAsked', push.asked); render(); };
   setTimeout(() => { send({ do: 'pushState' }); if (!ls.get('pushAsked')) { ls.set('pushAsked', 'asking'); send({ do: 'pushAsk' }); } }, 2500);
   function agendaPaint(s) {
     if (!mailOn()) return; agendaLoad(false);
@@ -768,6 +768,17 @@
     { const hd = el('div', 'sec', 'Settings'); hd.style.cssText = 'display:flex;align-items:center;font-size:17px;text-transform:none;letter-spacing:0;color:var(--ink);margin:6px 6px 4px'; const x = el('button', 'ibtn', '✕'); x.style.cssText = 'margin-left:auto;width:34px;height:34px;font-size:15px'; x.onclick = () => { ui.settings = false; render(); }; hd.append(x); s2.append(hd); }
     const opt = (title, sub, on, run) => { const b = el('button', 'card'); const tx = el('div', 'tx'); tx.append(el('b', '', title), el('span', 's', sub)); b.append(tx); if (on) b.append(el('span', 'badge', '✓')); b.onclick = run; s2.append(b); };
     const u = useNow(), lim = apiLimit();
+    // Being told when a routine has something. Shown plainly, because a phone that is not registered is
+    // otherwise silent for no visible reason, which is how the first one went wrong.
+    s2.append(el('div', 'sec', 'Notifications'));
+    { const on = push.on, denied = push.asked === 'no';
+      opt('When a routine has something',
+        on ? 'On. Your routines can reach you here, even when this app is shut.'
+          : denied ? 'Turned off for this app in iOS Settings. Tap to open them and allow notifications.'
+          : push.why ? `This phone could not register: ${push.why}. Tap to try again.`
+          : !push.folder ? 'Choose your team folder first, below, then tap here.'
+          : 'Not on yet. Tap to allow notifications.',
+        on, () => { if (denied) send({ do: 'openSettings' }); else if (push.asked === 'yes' || push.why) send({ do: 'pushAgain' }); else send({ do: 'pushAsk' }); setTimeout(() => send({ do: 'pushState' }), 1200); }); }
     s2.append(el('div', 'sec', 'Connections'));
       opt('Claude API key', fast.hasKey ? `Saved in this phone’s Keychain${fast.keyBad ? '. Claude did NOT accept it: tap to paste it again' : ''}. Fast model only (${fast.model || 'Claude Haiku 5.5'}).` : 'Not set. Tap to paste your key. It is kept in this phone’s Keychain.', fast.hasKey && !fast.keyBad, () => { fast.keyBad = false; send({ do: 'apiKey' }); });
       { const mon = ls.get('driveMail') !== 'off', n = fast.mail.length;

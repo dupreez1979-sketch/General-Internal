@@ -20,6 +20,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     }
     func application(_ app: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         UserDefaults.standard.set("", forKey: "pushToken")
+        UserDefaults.standard.set(error.localizedDescription, forKey: "pushError")
+        NotificationCenter.default.post(name: .pushToken, object: "")
     }
     // A routine's note while the app is open: still shown, so it is never missed.
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -86,6 +88,8 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         case "load": sendData()
         case "pushAsk": askToNotify()
         case "pushState": tellPush()
+        case "pushAgain": refreshPush()
+        case "openSettings": if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
         case "pick": pickFolder()
         case "save": if let text = body["json"] as? String { saveChanges(text) }
         // Drive mode
@@ -161,7 +165,26 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in
             DispatchQueue.main.async {
                 UserDefaults.standard.set(ok ? "yes" : "no", forKey: "pushAsked")
+                UserDefaults.standard.set("", forKey: "pushError")
                 if ok { UIApplication.shared.registerForRemoteNotifications() }
+                self.tellPush()
+            }
+        }
+    }
+    // Every time the app comes to the front: if notifications are allowed, register, whether they were allowed
+    // here or in iOS Settings. Apple hands back the same token each time, so doing it often costs nothing, and
+    // the token is written out again in case the Mac never saw the last one.
+    func refreshPush() {
+        UNUserNotificationCenter.current().delegate = PushDelegate.shared
+        UNUserNotificationCenter.current().getNotificationSettings { st in
+            DispatchQueue.main.async {
+                let on = st.authorizationStatus == .authorized || st.authorizationStatus == .provisional
+                UserDefaults.standard.set(on ? "yes" : (st.authorizationStatus == .denied ? "no" : ""), forKey: "pushAsked")
+                if on {
+                    UIApplication.shared.registerForRemoteNotifications()
+                    let had = UserDefaults.standard.string(forKey: "pushToken") ?? ""
+                    if !had.isEmpty { self.savePushToken(had) }
+                }
                 self.tellPush()
             }
         }
@@ -169,7 +192,7 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
     func tellPush() {
         let token = UserDefaults.standard.string(forKey: "pushToken") ?? ""
         let asked = UserDefaults.standard.string(forKey: "pushAsked") ?? ""
-        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked]
+        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked, "why": UserDefaults.standard.string(forKey: "pushError") ?? "", "folder": folderURL() != nil]
         guard let data = try? JSONSerialization.data(withJSONObject: payload), let text = String(data: data, encoding: .utf8) else { return }
         ui.evaluateJavaScript("window.phonePush && window.phonePush(\(text))", completionHandler: nil)
     }
@@ -286,7 +309,7 @@ struct RootView: View {
             if !store.chatOpen { WebHost(view: store.claude).opacity(0.02).allowsHitTesting(false) }
             WebHost(view: store.ui).ignoresSafeArea()
         }
-            .onChange(of: phase) { now in if now == .active { store.sendData() } }      // fresh each time you come back
+            .onChange(of: phase) { now in if now == .active { store.sendData(); store.refreshPush() } }      // fresh each time you come back
             .fullScreenCover(isPresented: $store.chatOpen) {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
