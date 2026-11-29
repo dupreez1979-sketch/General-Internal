@@ -16571,7 +16571,7 @@ body { width: max-content !important; min-width: 0 !important; }
       { label: 'A Word Document', sub: 'Put them in a document in a company folder.', svg: ST_ICON.doc, tint: '#2B5797', run: toDoc },
       { label: 'A Snippet', sub: 'Keep them to drop into emails later.', svg: ST_ICON.snip, tint: '#B36E24', run: () => askText('A name for this snippet', picked.slice(0, 30), nm => { mailLearnOf().snippets.push({ name: nm, text: picked }); mailSave(); toast('Kept as a snippet'); }) },
       { head: 'The whole chat' },
-      { label: 'Hand It to This App', sub: 'Claude sends the emails, meetings and changes it worked out here, for you to approve.', svg: ST_ICON.cal, tint: '#328276', run: hand },
+      { label: 'Hand It to This App', sub: 'Claude hands over the emails, meetings and changes it worked out here, for you to approve. Nothing is sent.', svg: ST_ICON.cal, tint: '#328276', run: hand },
     ]);
   }
   $('bDesign').addEventListener('click', () => dsSavePage());
@@ -16715,7 +16715,7 @@ body { width: max-content !important; min-width: 0 !important; }
       f('act').replaceChildren(...list.map(x => Object.assign(document.createElement('option'), { value: x.id, textContent: x.name })));
       if (was && list.some(x => x.id === was)) f('act').value = was;
       const how0 = d.querySelector('[name="how"]:checked').value;
-      if (how0 === 'link' && list.length) f('act').prepend(Object.assign(document.createElement('option'), { value: '', textContent: `\u2014 just ${n ? n.name : 'them'}, not one piece of work \u2014` }));
+      if (how0 === 'link' && list.length) f('act').prepend(Object.assign(document.createElement('option'), { value: '', textContent: `Just ${n ? n.name : 'them'}, not a piece of work` }));
       if (was && list.some(x => x.id === was)) f('act').value = was; else if (how0 === 'link') f('act').value = '';
       const old = d.querySelector('[name="how"][value="old"]'); old.disabled = !list.length; if (!list.length && how0 === 'old') d.querySelector('[name="how"][value="new"]').checked = true;
       old.parentNode.querySelector('span').textContent = list.length ? 'Add it to an action that is open' : n ? `Add it to an action that is open (${n.name} has none)` : `${p.name} has no staff yet: add some in Chief of Staff`;
