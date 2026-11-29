@@ -1962,6 +1962,14 @@ ipcMain.handle('phone-push', async e => {
   try { const r = await connPost('push', { token }, c.t); if (r.ok) connTokenSent = token + '|' + (c.t || ''); return { ok: !!r.ok, ready: !!(r.data && r.data.ready), why: r.ok ? '' : 'refused' }; } catch (err) { return { ok: false, why: 'offline' }; }
 });
 let connTokenSent = '';
+// What the window has now stored for itself (a routine's note, a design): the relay may forget those too.
+ipcMain.handle('conn-ack', async (e, ids) => {
+  if (!fromOwnWindow(e) || !Array.isArray(ids) || !ids.length) return { ok: false };
+  const good = ids.filter(x => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)).slice(0, 40);
+  if (!good.length) return { ok: false };
+  const c = connGet(); if (!c || !c.on) return { ok: false };
+  try { const r = await connPost('ack', { ids: good }, c.t); return { ok: !!r.ok }; } catch (err) { return { ok: false }; }
+});
 ipcMain.handle('phone-applied', async (e, ids, dropped) => {
   if (!fromOwnWindow(e) || !Array.isArray(ids)) return false;
   const dir = phoneDir(); if (!dir) return false;
@@ -2184,7 +2192,11 @@ ipcMain.handle('conn-pull', async e => {
       else if (o && o.note && typeof o.note === 'object') { const N = { id: row.id, at: +o.at || Date.now(), needs: o.note.needs_you === true }; for (const [k, max] of [['heading', 200], ['what', 6000], ['from', 120], ['routine', 160], ['link', 500]]) N[k] = typeof o.note[k] === 'string' ? o.note[k].slice(0, max) : ''; notes.push(N); }
       else items.push(Object.assign(o, { id: row.id })); } catch (er) { /* not for this Mac, or damaged: dropped */ } }
     if (items.length) connBoxPut(connBox().filter(x => !items.some(y => y.id === x.id)).concat(items));        // kept here before the relay's copy goes
-    if (ids.length) await connPost('ack', { ids }, c.t);
+    // Only what is now kept on this Mac is acknowledged. Notes and designs are handed over unacknowledged and
+    // acknowledged by the window once it has stored them, so losing the window loses nothing.
+    const held = new Set([...notes.map(x => x.id), ...designs.map(x => x.id)].filter(Boolean));
+    const safe = ids.filter(id => !held.has(id));
+    if (safe.length) await connPost('ack', { ids: safe }, c.t);
     // (buttons pressed in the panel in the Claude chat: which item of which hand-over, and whether to open or dismiss it)
     // (and corrections made in the panel before opening: only named, short text fields; never the body of an email)
     const AMEND = { emails: ['to', 'cc', 'subject'], meetings: ['title', 'date', 'start', 'end', 'invite', 'where'], actions: ['for', 'action'], documents: ['title'], handover: ['for_account'] };

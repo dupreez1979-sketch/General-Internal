@@ -75,6 +75,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('navigatorApp
   chatFileOpen: (chatUrl, name) => ipcRenderer.invoke('chat-file-open', chatUrl, name),
   phoneChanges: () => ipcRenderer.invoke('phone-changes'),
   phonePush: () => ipcRenderer.invoke('phone-push'),
+  connAck: ids => ipcRenderer.invoke('conn-ack', ids),
   phoneApplied: (ids, dropped) => ipcRenderer.invoke('phone-applied', ids, dropped),
   inviteKitGet: (pid) => ipcRenderer.invoke('invite-kit-get', pid),
   inviteKitSet: (pid, text) => ipcRenderer.invoke('invite-kit-set', pid, text),

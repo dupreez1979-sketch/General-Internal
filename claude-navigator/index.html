@@ -2843,6 +2843,8 @@
     } catch (e) { /* ignore */ }
     // Saved folders that cannot be read are kept aside (never overwritten) so they can be recovered.
     if (raw) {
+      // One kept copy, not one per failure: they are the size of the whole tree and were what filled the store.
+      try { for (const k of Object.keys(localStorage)) if (k.startsWith(STORE + '.unreadable-')) localStorage.removeItem(k); } catch (e) { /* the new one is what matters */ }
       ls.set(STORE + '.unreadable-' + Date.now(), raw);
       setTimeout(() => { try { toast('Your saved folders could not be read, so the example folders are showing. Restore from an automatic backup in the ... menu.'); } catch (e) { /* ignore */ } }, 1500);
     }
@@ -15772,6 +15774,9 @@ body { width: max-content !important; min-width: 0 !important; }
   async function claraLoad(force) {
     if (!isApp || claraState.busy || !claraAddr()) return claraState;
     if (!force && Date.now() - claraState.at < 5 * 60e3) return claraState;
+    try { return await claraRead(force); } finally { claraState.busy = false; }
+  }
+  async function claraRead(force) {
     if (mailUi.accounts === null) { try { await mailLoadAccounts(); } catch (e) { /* no mail yet */ } }
     const accs = (mailUi.accounts || []).filter(a => !a.needsSignIn && !a.shared);
     if (!accs.length) return claraState;
@@ -19349,7 +19354,15 @@ body { width: max-content !important; min-width: 0 !important; }
   // shows what the routine said with a way straight back into the conversation.
   const RNOTE_KEY = 'claudeNavigator.cosNotes';
   let cosNotes = []; try { cosNotes = JSON.parse(ls.get(RNOTE_KEY) || '[]') || []; } catch (e) { cosNotes = []; }
-  const rnoteSave = () => { cosNotes = cosNotes.slice(-60); ls.set(RNOTE_KEY, JSON.stringify(cosNotes)); };
+  // Room for two hundred, and when it is full the ones already dealt with go first. Dropping at sixty meant
+  // the sixty-first note destroyed the first, read or not, and the relay's copy was long gone.
+  const rnoteSave = () => {
+    if (cosNotes.length > 200) {
+      let over = cosNotes.length - 200;
+      cosNotes = cosNotes.filter(n => !(over > 0 && n.read && over--)).slice(-200);
+    }
+    ls.set(RNOTE_KEY, JSON.stringify(cosNotes));
+  };
   const rnoteUnread = () => cosNotes.filter(x => !x.read).length;
   function rnoteTake(list) {
     const have = new Set(cosNotes.map(x => x.id)), add = (list || []).filter(x => x && x.id && !have.has(x.id));
@@ -19402,8 +19415,11 @@ body { width: max-content !important; min-width: 0 !important; }
         connUi.busy = true; const r = await window.navigatorApp.connPull(); connUi.busy = false;
         if (r && r.gone) connUi.status = { on: false };
         if (r && r.ok && (r.asks || []).length) connAsks(r.asks);
-        if (r && r.ok && (r.designs || []).length) for (const D of r.designs) { try { dsFromChat(D); } catch (e) { toast('A design from Claude could not be saved. Save it from the Design Studio button above the chat.'); } }
-        if (r && r.ok && (r.notes || []).length) { try { rnoteTake(r.notes); } catch (e) { /* they are still in the panel next time */ } }
+        // Acknowledged only after it is stored: until then the relay keeps its copy, so a reload loses nothing.
+        const kept = [];
+        if (r && r.ok && (r.designs || []).length) for (const D of r.designs) { try { dsFromChat(D); if (D.id) kept.push(D.id); } catch (e) { toast('A design from Claude could not be saved. Save it from the Design Studio button above the chat.'); } }
+        if (r && r.ok && (r.notes || []).length) { try { rnoteTake(r.notes); for (const n of r.notes) if (n.id) kept.push(n.id); } catch (e) { /* the relay still has them, so they come again */ } }
+        if (kept.length) { try { window.navigatorApp.connAck(kept); } catch (e) { /* acknowledged on the next round */ } }
         if (r && r.ok && (r.cmds || []).length) setTimeout(() => connCmds(r.cmds), (r.fresh || []).length ? 600 : 0);
         if (r && r.ok && (r.fresh || []).length) {
           const open = Object.keys(connUi.open); connUi.items = (r.items || []).map(x => (open.includes(x.id) && connUi.items.find(y => y.id === x.id)) || x); connPaint(); chime('ready');
@@ -20540,7 +20556,13 @@ body { width: max-content !important; min-width: 0 !important; }
       // The phone's push token, if it has left one. Every time round, not only when the phone has sent
       // changes: a phone that is simply switched on and never touched still has to be reachable.
       phoneTokenOver();
-      if (!fresh.length) { if (list.length && !phoneMerge.told) { phoneMerge.told = true; window.navigatorApp.phoneApplied(applied); } return; }
+      if (!fresh.length) {
+        if (list.length && !phoneMerge.told) {
+          let dropped = []; try { dropped = JSON.parse(ls.get(PHONE_DROPPED) || '[]'); } catch (e) { dropped = []; }
+          phoneMerge.told = !!(await window.navigatorApp.phoneApplied(applied, dropped).catch(() => false));   // not latched until it worked
+        }
+        return;
+      }
       let chats = 0, dones = 0, files = 0, drives = 0, notes = 0;
       let held = 0, asked = 0; const dropped = [];
       for (const c of fresh) { let ok = false;
@@ -20584,7 +20606,10 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       try { phonePublish(); } catch (e) { /* published on the next change */ }
       let wasDropped = []; try { wasDropped = JSON.parse(ls.get(PHONE_DROPPED) || '[]'); } catch (e) { wasDropped = []; }
       if (dropped.length) { wasDropped = wasDropped.concat(dropped).slice(-100); ls.set(PHONE_DROPPED, JSON.stringify(wasDropped)); }
-      setTimeout(() => { try { window.navigatorApp.phoneApplied(applied, wasDropped); } catch (e) { /* told next time */ } }, 2500);   // (the new lists first, then the word that they are in)
+      // The new lists first, then the word that they are in. Awaited rather than left on a timer, which was
+      // skipped entirely if the app was quit or reloaded in those two and a half seconds.
+      try { await phonePublishNow(); } catch (e) { /* published on the next change */ }
+      try { if (!(await window.navigatorApp.phoneApplied(applied, wasDropped))) phoneMerge.told = false; } catch (e) { phoneMerge.told = false; }
       if (dropped.length) toast(`${dropped.length} thing${dropped.length === 1 ? '' : 's'} from your phone could not be done here, so ${dropped.length === 1 ? 'it was' : 'they were'} let go. Your phone has been told.`, null, 'fail');
       if (held) startNote(`phone: ${held} change${held === 1 ? '' : 's'} could not be placed yet`);
       const bits = [chats && `${chats} new chat${chats === 1 ? '' : 's'}`, drives && `${drives} conversation${drives === 1 ? '' : 's'} from your drive, kept in the Archive`, notes && `${notes} note${notes === 1 ? '' : 's'} turned into action${notes === 1 ? '' : 's'}`, dones && `${dones} marked done`, files && `${files} output${files === 1 ? '' : 's'} filed`].filter(Boolean);
@@ -20610,6 +20635,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     tidyWorks.last = Date.now();
     try { if (tidyWorks()) { save(); renderAll(); } } catch (e) { /* they stay where they are */ }
   });
+  const phonePublishNow = () => { phoneLast = ''; phonePublish(); return new Promise(r => setTimeout(r, 400)); };
   function phonePublish() {
     if (!isApp || SOLO || !window.navigatorApp || !window.navigatorApp.phonePublish) return;
     const docs = {}, ap = activeProfile();
