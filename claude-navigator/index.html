@@ -19176,16 +19176,15 @@ body { width: max-content !important; min-width: 0 !important; }
       d.close();
     });
   }
-  // Carrying on with the routine: its own conversation when it gave us one, otherwise a new chat with that
-  // staff member, opened with what the routine said already in it so you are not starting from nothing.
+  // Talking about it happens here, in the Chief of Staff panel, with what the routine said already said. No
+  // empty chat to paste into and nowhere else to go. Claude's own conversation is still one button away, under
+  // Open the Routine, for when you want the thread the routine actually ran in.
   function rnoteTalk(n) {
-    if (n.link) { setApp('claude'); return go({ kind: 'page', url: n.link }); }
-    const t = cosTeam(), st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === n.from);
-    const text = `Your routine ${n.routine ? `\u201c${n.routine}\u201d ` : ''}told me: ${n.heading}\n\n${n.what}\n\nLet us talk about it.`;
-    navigator.clipboard.writeText(text).catch(() => {});
-    if (st) { setApp('cos'); openStaff(st.id); }
-    startInProject(st && st.claudeProject ? st.claudeProject.url : HOME);
-    toast('A new chat is open, and what the routine said is copied. Paste it to carry on.');
+    const who = n.from ? `The ${n.from}` : 'A routine';
+    const q = [`${who}${n.routine ? ` ran \u201c${n.routine}\u201d and` : ''} told me this:`, '', n.heading, '', n.what, '',
+      'Talk it through with me. What would you do, what would you need from me, and is any of it something one of my staff should pick up?'].join('\n');
+    setApp('cos');
+    botAskNew(q, { claude: true, label: n.heading });
   }
   async function connPoll() {
     clearTimeout(connUi.timer);
