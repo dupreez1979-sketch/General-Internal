@@ -16345,8 +16345,14 @@ body { width: max-content !important; min-width: 0 !important; }
       // Outlook understanding the name of a time zone. A calendar that cannot be read is reported, never passed off as empty.
       const from = new Date(input.from + 'T00:00:00'), to = new Date(input.to + 'T23:59:59'), tz = Intl.DateTimeFormat().resolvedOptions().timeZone, rows = [], bad = [];
       const when = v => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : v + 'Z');
-      for (const c of cal) {
-        const r = await mailApi(c.a.id, { path: `/me/calendarView?startDateTime=${encodeURIComponent(from.toISOString())}&endDateTime=${encodeURIComponent(to.toISOString())}&$top=80&$select=id,subject,start,end,isAllDay,location,isCancelled,organizer,webLink` }).catch(er => ({ ok: false, error: String(er && er.message || er) }));
+      // All the calendars are read at once, not one after another. Read in turn, six mailboxes took six times
+      // as long as one and usually ran past the twelve seconds a lookup is given, so the answer never came.
+      // A mailbox that does not reply within seven seconds is reported and the rest are still used.
+      const got = await Promise.all(cal.map(c => Promise.race([
+        mailApi(c.a.id, { path: `/me/calendarView?startDateTime=${encodeURIComponent(from.toISOString())}&endDateTime=${encodeURIComponent(to.toISOString())}&$top=80&$select=id,subject,start,end,isAllDay,location,isCancelled,organizer,webLink` }).catch(er => ({ ok: false, error: String(er && er.message || er) })),
+        new Promise(res => setTimeout(() => res({ ok: false, error: 'took too long' }), 7000)),
+      ]).then(r => ({ c, r }))));
+      for (const { c, r } of got) {
         if (!r || !r.ok) { bad.push(String((r && (r.error || r.status)) || 'no answer').slice(0, 120)); continue; }
         for (const ev of (r.data && r.data.value) || []) if (!ev.isCancelled && ev.start && ev.start.dateTime) rows.push(Object.assign(ev, { _acc: c.a.id, _other: c.other }));
       }
