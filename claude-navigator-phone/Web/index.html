@@ -481,8 +481,7 @@
     s.append(el('div', 'sec', 'Needs you'));
     for (const c of list) { const d = el('div', 'tcard'); d.append(el('span', 'pill', c.kind)); d.append(el('p', '', c.text)); s.append(d); }
     if (!list.length) s.append(el('div', 'hnone', 'Nothing needs you right now.'));
-    if (t) { const st = t.nodes.filter(x => x.kind === 'staff' && !x.chief).map(n => ({ n, open: workOf(n.id).open.length })).filter(x => x.open).sort((x, y) => y.open - x.open);
-      if (st.length) { s.append(el('div', 'sec', 'The team')); for (const x of st.slice(0, 8)) { const b = el('button', 'hrow'); const d = el('span', 'dot'); if (x.n.color) d.style.background = x.n.color; b.append(d, el('span', 'lb', x.n.name), el('span', 'n', `${x.open} open`)); b.onclick = () => { ui.tab = 'team'; ui.staff = x.n.id; ui.seg = 'open'; render(); }; s.append(b); } } }
+    // (no team list here: Team is its own tab, and this is the same list again)
     if (t && t.todayAt) s.append(el('div', 'asof', `As your Mac last saw it: ${when(t.todayAt)}, ${new Date(t.todayAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}`));
     return [topBar(true), bar, chips, s, tabs()];
   }

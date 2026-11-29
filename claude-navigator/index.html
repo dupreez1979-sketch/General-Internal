@@ -513,6 +513,8 @@
   .bot-head { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
   .bot-head .av { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-text, #fff); display: grid; place-items: center; font-size: var(--fs-label); }
   .bot-head b { font-size: var(--fs-body); }
+  .bot-head .at { font-size: var(--fs-caption); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 11rem; }
+  .bot-head .at.all { color: var(--caution-ink); font-weight: var(--fw-medium); }
   .bot-head .sp { flex: 1; }
   .bot-chat { position: absolute; left: 0; right: 0; top: 43px; bottom: 0; display: flex; flex-direction: column; background: var(--win); visibility: hidden; pointer-events: none; z-index: 2; }
   #cosBot.open.chat-on .bot-chat { visibility: visible; pointer-events: auto; }
@@ -2490,7 +2492,7 @@
 <div id="menu" role="menu"></div>
 <div id="cosBot" hidden>
   <div class="bot-panel"><div class="bot-size" title="Drag to resize"></div>
-    <div class="bot-head"><span class="av">CS</span><b>Chief of Staff</b><span class="sp"></span><button class="tb" data-a="more" title="More"></button><button class="tb" data-a="min" title="Tuck away (the button stays)"></button></div>
+    <div class="bot-head"><span class="av">CS</span><b>Chief of Staff</b><span class="at"></span><span class="sp"></span><button class="tb" data-a="more" title="More"></button><button class="tb" data-a="min" title="Tuck away (the button stays)"></button></div>
     <div class="bot-ctx" hidden></div>
     <div class="bot-ask"><button type="button" class="bot-talk"></button><input class="bot-in" placeholder="Ask, or tell me something…" autocomplete="off" spellcheck="true"></div>
     <div class="bot-quick"></div>
@@ -18535,7 +18537,7 @@ body { width: max-content !important; min-width: 0 !important; }
         if (due.length) team.push({ ic: 'ok', title: due.length === 1 ? `\u201c${due[0].r.name}\u201d was due to run` : `${due.length} routines were due to run`, sub: due.slice(0, 3).map(x => x.r.name).join(' \u00b7 '), go: due.length === 1 ? 'Open' : 'See', run: () => { if (due.length === 1) return cosOpenRoutine(due[0].st, due[0].r); setApp('cos'); openStaff(due[0].st.id); cosUi.tab = 'routines'; renderCos(); } });
       } catch (e) { /* no routines */ }
     }
-    if (team.length) out.push({ h: 'The team', items: team });
+    // (no team list here: the chart is behind this panel on the Mac and a tab on the phone)
     return out;
   }
   // ---------- Staff that work ----------
@@ -18632,7 +18634,9 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   async function botAdviceMake(force) {
     const p = activeProfile(); if (!p || botAdvice.busy || !fastOn()) return;
-    const key = p.id + '|' + new Date().toDateString(), fresh = botAdvice.key === key && Date.now() - botAdvice.at < 4 * 36e5;
+    // The 2 is the version of the facts this is built from. Advice worked out under the old rules, which were
+    // handed every mailbox, never matches this key and is worked out again rather than sitting there for hours.
+    const key = p.id + '|2|' + new Date().toDateString(), fresh = botAdvice.key === key && Date.now() - botAdvice.at < 4 * 36e5;
     if (!force && (fresh || Date.now() - botAdvice.failed < 30 * 60e3)) return;
     const facts = botAdviceFacts(p); if (facts.length < 40) return;
     botAdvice.busy = true; if (botAdvice.key !== key) botAdvice.items = null; try { cosBotRender(); } catch (e) { /* not showing */ }
@@ -18649,7 +18653,7 @@ body { width: max-content !important; min-width: 0 !important; }
   function botAdvicePaint(list) {
     if (!fastOn() || !activeProfile()) return;
     setTimeout(() => botAdviceMake(false), Math.max(0, 12000 - performance.now()));   // (not before the calendar and mail have had time to load)
-    const items = botAdvice.key.startsWith(activeProfile().id + '|') ? botAdvice.items : null;
+    const items = botAdvice.key.startsWith(activeProfile().id + '|2|') ? botAdvice.items : null;
     if (!items && !botAdvice.busy) return;
     const h = Object.assign(document.createElement('div'), { className: 'bh', textContent: 'What I would do today' }); h.style.cssText = 'display:flex;align-items:center;gap:8px';
     if (items) { const rf = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Think again', title: 'Look at the day afresh' }); rf.style.cssText = 'margin-left:auto;font:inherit;font-size:11px;border:0;background:none;color:var(--muted);cursor:pointer;text-transform:none;letter-spacing:0'; rf.addEventListener('click', () => botAdviceMake(true)); h.appendChild(rf); }
@@ -18932,7 +18936,11 @@ body { width: max-content !important; min-width: 0 !important; }
       const bad = ch.map(c => planSays(c, refs)).filter(x => x.bad).map(x => `${x.text}: ${x.bad}`);
       return `Shown to him on a card to approve: ${ch.length} change${ch.length === 1 ? '' : 's'}. Nothing has been changed yet. Tell him in one line what you have proposed; do not say it is done.${bad.length ? ` These cannot be done as given: ${bad.join('; ')}.` : ''}`;
     }
-    if (name === 'meetings') { const r = await window.navigatorApp.granolaAsk(String(input.question || '').slice(0, 1500)); return r && r.ok && r.text ? granText(r.text).replace(/This answer comes from meeting notes[\s\S]*?answer from what was said\.?/i, '').replace(/<[^>]+>/g, '').slice(0, 5000) : 'The meeting notes could not be read just now.'; }
+    if (name === 'meetings') {
+      // Granola holds both companies' meetings. Without this the answer came back from whichever it found.
+      const pr = activeProfile();
+      const ask = (pr ? `About ${pr.name} only. Ignore meetings that belong to any other organisation, and if none of ${pr.name}'s meetings answer it, say so.\n\n` : '') + String(input.question || '').slice(0, 1500);
+      const r = await window.navigatorApp.granolaAsk(ask); return r && r.ok && r.text ? granText(r.text).replace(/This answer comes from meeting notes[\s\S]*?answer from what was said\.?/i, '').replace(/<[^>]+>/g, '').slice(0, 5000) : 'The meeting notes could not be read just now.'; }
     return 'There is no such tool.';
   }
   // ---------- Changes Claude proposes, and you approve ----------
@@ -20175,16 +20183,18 @@ body { width: max-content !important; min-width: 0 !important; }
     await mailCompose('new', null, { acc: acc.id, to: to.join(', '), subject: `Follow up: ${g.title}`.slice(0, 150), text });
   }
   // ----- Emails that may be waiting on your reply: read, sent to you by a person, a day or more old, and not answered -----
-  const mailWait = { at: 0, items: [], busy: false };
+  const mailWait = { at: 0, items: [], busy: false, for: '' };      // "for" is the profile this list belongs to
   const MAIL_WAIT_OFF = 'claudeNavigator.mailWaitOff.v1';          // (ids you said are not waiting: ids only)
   const mailWaitOff = (() => { try { return new Set(JSON.parse(ls.get(MAIL_WAIT_OFF) || '[]')); } catch (e) { return new Set(); } })();
   async function mailWaitLoad(force) {
-    if (!isApp || mailWait.busy || !(mailUi.accounts || []).length) return;
+    if (!isApp || mailWait.busy || !mailVisible().length) return;
+    const forWho = state.profileId || '*';
+    if (mailWait.for !== forWho) { mailWait.for = forWho; mailWait.items = []; mailWait.at = 0; }      // switched profile: this list is someone else's
     if (!force && mailWait.at && Date.now() - mailWait.at < 20 * 60e3) return;
     mailWait.busy = true; const out = [];
     try {
       const since = new Date(Date.now() - 10 * 864e5).toISOString(), before = Date.now() - 20 * 3600e3;
-      for (const a of mailUi.accounts) {
+      for (const a of mailVisible()) {
         if (a.needsSignIn || a.shared) continue;
         const r = await mailApi(a.id, { path: `/me/mailFolders/inbox/messages?$top=60&$filter=receivedDateTime ge ${since}&$orderby=receivedDateTime desc&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,isRead,hasAttachments,flag,importance,isDraft,conversationId&$expand=singleValueExtendedProperties($filter=id eq 'Integer 0x1081')` });
         if (!r || !r.ok || !r.data || !Array.isArray(r.data.value)) continue;
@@ -20287,6 +20297,9 @@ body { width: max-content !important; min-width: 0 !important; }
     if (botS.forApp !== currentApp) { botS.forApp = currentApp; try { const bw = JSON.parse(ls.get('claudeNavigator.botW') || '{}')[currentApp]; if (bw) el.style.setProperty('--bot-w', bw + 'px'); else { const k = JSON.parse(ls.get('claudeNavigator.botSize') || 'null'); if (k && k.w) el.style.setProperty('--bot-w', k.w + 'px'); else el.style.removeProperty('--bot-w'); } } catch (e) { /* the usual width */ } const by = bot.openBy || {}; bot.open = by[currentApp] !== undefined ? !!by[currentApp] : currentApp === 'cos'; }
     // A different profile has its own Chief of Staff chat.
     if (botView && botView.dataset.profile !== (state.profileId || '')) { botView.remove(); botView = null; botViewReady = false; botS.ruled = null; botS.conv = []; el.querySelector('.bot-wait').hidden = false; }
+    // Whose Chief of Staff this is. The panel only ever shows inside a profile, and until now it never said
+    // which, so an answer that came from the other company's mailbox looked like an answer from this one.
+    try { const at = el.querySelector('.bot-head .at'), ap = activeProfile(); if (at) { at.textContent = ap ? '\u00b7 ' + ap.name : ''; at.title = ap ? `Answering for ${ap.name}, from ${ap.name}\u2019s team, mail and calendar` : ''; } } catch (e) { /* drawn next time */ }
     botList = botSuggestions();
     el.classList.toggle('open', !!bot.open);
     botDock(true);
@@ -20521,7 +20534,7 @@ body { width: max-content !important; min-width: 0 !important; }
       work, folders: companyFolderChoices(p).slice(0, 120) };
     try { doc.me = whoIAm(p.id, true); } catch (e) { /* no memory yet */ }
     try { doc.spend = { m: new Date().toISOString().slice(0, 7), mac: Math.round(fastCost(fastNow()) * 100) / 100, cap: fastCap() }; } catch (e) { /* the phone uses the usual limit */ }
-    try { if (botAdvice.items && botAdvice.key === p.id + '|' + new Date().toDateString()) doc.advice = { at: botAdvice.at, items: botAdvice.items.slice(0, 3).map(i => ({ title: i.title, why: i.why })) }; } catch (e) { /* none today */ }
+    try { if (botAdvice.items && botAdvice.key === p.id + '|2|' + new Date().toDateString()) doc.advice = { at: botAdvice.at, items: botAdvice.items.slice(0, 3).map(i => ({ title: i.title, why: i.why })) }; } catch (e) { /* none today */ }
     if (active) { doc.today = botSuggestions().slice(0, 20).map(sg => ({ type: sg.type, kind: sg.kind, text: sg.text, name: sg.name || '' })); doc.todayAt = Date.now(); }
     // What his routines have told him and he has not read: the phone shows these at the top, as the Mac does.
     // A routine's note belongs to the Mac, not to one profile: nothing in it says which. Publishing it only
@@ -21746,6 +21759,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     try { cosEndMaking(); cosUi.adding = false; cosUi.page = null; cosUi.sel = null; } catch (e) { /* starting up */ }
     state.profileId = id && nodeOf(id) && nodeOf(id).profile ? id : null;
     setTimeout(() => { try { mailBadgeRefresh(); } catch (e) { /* mail not ready */ } }, 0);          // the count on the Mail icon follows the profile
+    try { mailWait.items = []; mailWait.at = 0; mailWait.for = ''; mailWaitLoad(true); } catch (e) { /* read when mail is ready */ }
     ls.set('claudeNavigator.activeProfile', state.profileId || '');
     applyProfileTheme();
     try { sideCos.staff = null; setTimeout(sideCosRender, 0); } catch (e) { /* starting up */ }
