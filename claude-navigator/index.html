@@ -20418,6 +20418,9 @@ body { width: max-content !important; min-width: 0 !important; }
   // and lately finished work (with what it produced and whether that is filed), and the Chief of Staff's list of
   // what needs you. The phone only reads it. Nothing about setting the team up is in it.
   let phoneLast = '';
+  // What the Mac knows about reaching his phone: 'on', 'connector-off', 'no-phone', 'refused', 'offline'.
+  // The phone can only see whether Apple gave it a token, which is the less useful half.
+  let phonePush = { s: '', at: 0 };
   function phoneDoc(p, t, active) {
     const item = x => Object.assign({ id: x.id, name: x.name, url: x.url || '', added: x.added || 0, opened: x.opened || 0 }, x.src && x.src.label && x.src.kind !== 'ask' ? { from: `${ACT_SRC_WORD[x.src.kind] || ''}: ${x.src.label}`.slice(0, 90), people: (x.src.people || []).slice(0, 4) } : {});
     const work = {};
@@ -20452,6 +20455,9 @@ body { width: max-content !important; min-width: 0 !important; }
     try {
       if (!window.navigatorApp || !window.navigatorApp.phonePush) return;
       const r = await window.navigatorApp.phonePush();
+      const was = phonePush.s;
+      phonePush = { s: r && r.ok ? 'on' : (r && r.why) || 'no-phone', at: Date.now() };
+      if (phonePush.s !== was) phonePublish();         // the phone shows this, and cannot work it out for itself
       if (r && r.ok && !r.already && !phoneTokenOver.said) { phoneTokenOver.said = true; toast('Your phone can now be reached by a routine, even when this app is shut.', null, 'done'); }
     } catch (e) { /* next time round */ }
   }
@@ -20487,6 +20493,10 @@ body { width: max-content !important; min-width: 0 !important; }
             const f = staffFolder(st, p), name = String(c.text).slice(0, 300);
 const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
             if (f && !workItems(f).some(x => !x.done && x.name === name)) { insertInto(f.id, Object.assign(Link(name, 'https://claude.ai/new?q=' + encodeURIComponent(name + (why ? '\n\nBackground: ' + why : ''))), { fromPhone: true, fromNote: true }, why ? { why } : {})); notes++; }
+          } else if (c.type === 'noteopen' && typeof c.note === 'string') { ok = true;
+            // Opened on the phone: read, not gone. Dismiss is the one that removes it, on either device.
+            const r = cosNotes.find(y => y.id === c.note);
+            if (r && !r.read) { r.read = true; rnoteSave(); try { dockRender(); cosBotSoon(); } catch (er) { /* drawn next time */ } }
           } else if (c.type === 'noteread' && typeof c.note === 'string') { ok = true;
             // Dismissed on the phone: it goes from the Mac too, so neither device shows what the other has dealt with.
             const was = cosNotes.length; cosNotes = cosNotes.filter(y => y.id !== c.note);
@@ -20532,10 +20542,10 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     if (!isApp || SOLO || !window.navigatorApp || !window.navigatorApp.phonePublish) return;
     const docs = {}, ap = activeProfile();
     for (const p of profiles()) { const t = (cos.teams || {})[p.id]; if (t && (t.nodes || []).length) { try { docs[p.id] = phoneDoc(p, t, !!ap && ap.id === p.id); docs[p.id].hear = hearList().slice(0, 80); } catch (e) { /* this team is not ready */ } } }
-    const sig = JSON.stringify(docs).replace(/"todayAt":\d+/g, '');
+    const sig = JSON.stringify(docs).replace(/"todayAt":\d+/g, '') + '|' + phonePush.s;
     if (sig === phoneLast || !Object.keys(docs).length) return;
     phoneLast = sig;
-    window.navigatorApp.phonePublish(docs).then(r => { if (!r || !r.ok) phoneLast = ''; }).catch(() => { phoneLast = ''; });
+    window.navigatorApp.phonePublish(docs, phonePush).then(r => { if (!r || !r.ok) phoneLast = ''; }).catch(() => { phoneLast = ''; });
   }
   function cosTeamOverview(p, t) {
     const L = [`# ${p.name} team overview`, 'Kept up to date by Claude Navigator whenever the team or their work changes.', '', '## Email', asstRule(p), ''];

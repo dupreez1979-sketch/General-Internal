@@ -71,7 +71,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('navigatorApp
   onLocalAi: fn => ipcRenderer.on('local-ai', (_e, msg) => fn(msg)),
   dictationStart: () => ipcRenderer.invoke('dictation-start'),
   pageLayout: id => ipcRenderer.invoke('page-layout', id),
-  phonePublish: docs => ipcRenderer.invoke('phone-publish', docs),
+  phonePublish: (docs, push) => ipcRenderer.invoke('phone-publish', docs, push),
   chatFileOpen: (chatUrl, name) => ipcRenderer.invoke('chat-file-open', chatUrl, name),
   phoneChanges: () => ipcRenderer.invoke('phone-changes'),
   phonePush: () => ipcRenderer.invoke('phone-push'),

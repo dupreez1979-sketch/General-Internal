@@ -29,20 +29,24 @@ async function apnsToken(): Promise<string> {
   return apnsJwt.v;
 }
 // A note from a routine, to every phone this box has registered. A token Apple no longer knows is dropped.
-async function pushNote(sHash: string, title: string, body: string, noteId = "") {
+async function pushNote(sHash: string, title: string, body: string, noteId = ""): Promise<string> {
   try {
-    if (!APNS.topic()) return;
+    if (!APNS.topic()) return "his phone is not set up for this connector yet";
     const rows = await (await db(`cos_push?s_hash=eq.${sHash}&select=id,token&limit=5`)).json().catch(() => []);
-    if (!Array.isArray(rows) || !rows.length) return;
-    const jwt = await apnsToken(); if (!jwt) return;
+    if (!Array.isArray(rows) || !rows.length) return "no phone of his is registered, so nothing reached his phone";
+    const jwt = await apnsToken(); if (!jwt) return "the key for his phone is missing or wrong";
+    let sent = 0, last = 0;
     const payload = JSON.stringify({ aps: { alert: { title: title.slice(0, 120), body: body.slice(0, 300) }, sound: "default", "interruption-level": "active" }, from: "routine", note: noteId });
     for (const row of rows) {
       const r = await fetch(`https://api.push.apple.com/3/device/${row.token}`, { method: "POST", headers: { authorization: `bearer ${jwt}`, "apns-topic": APNS.topic(), "apns-push-type": "alert", "apns-priority": "10" }, body: payload });
+      last = r.status;
       if (r.status === 410 || r.status === 400) await db(`cos_push?id=eq.${row.id}`, { method: "DELETE" }).catch(() => null);
-      else if (r.ok) await db(`cos_push?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ used_at: new Date().toISOString() }) }).catch(() => null);
+      else if (r.ok) { sent++; await db(`cos_push?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ used_at: new Date().toISOString() }) }).catch(() => null); }
       console.log("mcp " + JSON.stringify({ push: r.status }));
     }
-  } catch (e) { console.log("mcp " + JSON.stringify({ push: "failed" })); }
+    if (sent) return "";
+    return last === 410 || last === 400 ? "his phone is no longer registered, so nothing reached his phone" : `his phone could not be reached (${last || "no answer"})`;
+  } catch (e) { console.log("mcp " + JSON.stringify({ push: "failed" })); return "his phone could not be reached"; }
 }
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
 const b64 = (u: Uint8Array) => { let s = ""; for (const c of u) s += String.fromCharCode(c); return btoa(s); };
@@ -511,8 +515,10 @@ async function mcp(req: Request, secret: string) {
         let noteId = "";
         try { const made = await r.json(); if (Array.isArray(made) && made[0] && typeof made[0].id === "string") noteId = made[0].id; } catch (e) { /* the app still collects it */ }
         // The useful thing is the title, who it came from is the line under it: the same way round as his app.
-        await pushNote(sHash, heading, [note.from, note.routine].filter(Boolean).join(" · ") || "From a routine", noteId);
-        return ok({ content: [{ type: "text", text: "Told him in his Chief of Staff app. It is at the top of his panel, marked as coming from a routine, and he can open it there and carry on talking to you. Do not also email him about this, and do not say he has read it." }] });
+        const pushed = await pushNote(sHash, heading, [note.from, note.routine].filter(Boolean).join(" · ") || "From a routine", noteId);
+        return ok({ content: [{ type: "text", text: "Told him in his Chief of Staff app. It is at the top of his panel, marked as coming from a routine, and he can open it there and carry on talking to you."
+          + (pushed ? ` It is waiting for him there, but ${pushed}: tell him that plainly in one short sentence, so he knows to look in the app.` : "")
+          + " Do not also email him about this, and do not say he has read it." }] });
       }
       // A small question for his Mac. It is left for the app to collect, and this call waits (up to about 25 seconds)
       // for the answer, which is passed on and wiped. If the Mac is asleep or the app is shut, Claude is told so.
@@ -732,6 +738,9 @@ async function app(req: Request, what: string) {
   if (what === "rotate") {                                              // a new address and key for the same app; the old address stops at once
     if (!okHash(body.s_hash) || !okHash(body.t_hash) || typeof body.pub !== "string" || body.pub.length > 200) return json({ error: "bad request" }, 400);
     const was = await (await db(`cos_boxes?s_hash=eq.${s}&select=profiles,ctx`)).json().catch(() => []);
+    // His phone is registered against the address, so it has to come across with everything else, or routines
+    // go on saying they told him while his phone stays silent until his Mac happens to restart.
+    await db(`cos_push?s_hash=eq.${s}`, { method: "PATCH", body: JSON.stringify({ s_hash: body.s_hash }) }).catch(() => null);
     await db(`cos_boxes?s_hash=eq.${s}`, { method: "DELETE" }); await db(`cos_outcomes?s_hash=eq.${s}`, { method: "DELETE" }); await db(`cos_cmds?s_hash=eq.${s}`, { method: "DELETE" }); await db(`cos_asks?s_hash=eq.${s}`, { method: "DELETE" });
     const r = await db("cos_boxes", { method: "POST", body: JSON.stringify({ s_hash: body.s_hash, t_hash: body.t_hash, pub: body.pub, profiles: (Array.isArray(was) && was[0] && was[0].profiles) || [], ctx: (Array.isArray(was) && was[0] && was[0].ctx) || {} }) });
     return r.ok ? json({ ok: true }) : json({ error: "could not change it" }, 400);

@@ -393,7 +393,7 @@
     const t = team(), who = st || (t && (t.nodes || []).find(z => z.name === n.from)) || chiefOf();
     home.conv.push({ q: n.heading || 'From a routine', a: n.what || '', src: 'routine', busy: false, target: who, link: n.link || '' });
     if (home.conv.length > 8) home.conv.shift();
-    noteDrop(n, true);
+    noteSeen(n, 'noteopen');
     homeAsk(`${who && !who.chief ? who.name + ': ' : ''}about \u201c${n.heading}\u201d, talk me through it. What would you do, and what do you need from me?`);
   }
   function noteGoById(id) {
@@ -401,12 +401,14 @@
     if (n) return noteGo(n, (t.nodes || []).find(z => z.name === n.from));
     ui.tab = 'today'; render();
   }
-  function noteDrop(n, quiet) {
+  // 'noteopen' marks it read on the Mac, the same as opening it there. 'noteread' is Dismiss, which removes it.
+  // They used to be the same message, so opening a note on this phone deleted it on the Mac.
+  function noteSeen(n, type) {
     const t = team(); if (t && Array.isArray(t.notes)) t.notes = t.notes.filter(x => x.id !== n.id);
     try { const gone = JSON.parse(ls.get('notesGone') || '[]'); gone.push(n.id); ls.set('notesGone', JSON.stringify(gone.slice(-200))); } catch (e) { /* this screen already drops it */ }
-    change({ type: 'noteread', note: n.id });
-    if (!quiet) render();
+    change({ type, note: n.id });
   }
+  function noteDrop(n) { noteSeen(n, 'noteread'); render(); }
   function noteOpen(n, st) {
     const back = el('div', 'top'), x = el('button', 'ibtn', '\u2039'); x.onclick = () => { ui.note = null; render(); };
     back.append(x, el('span', 'grow'));
@@ -828,14 +830,19 @@
     // Being told when a routine has something. Shown plainly, because a phone that is not registered is
     // otherwise silent for no visible reason, which is how the first one went wrong.
     s2.append(el('div', 'sec', 'Notifications'));
-    { const on = push.on, denied = push.asked === 'no';
+    { const on = push.on, denied = push.asked === 'no', mac = macPush();
+      const reachable = on && mac === 'on';
       opt('When a routine has something',
-        on ? 'On. Your routines can reach you here, even when this app is shut.'
+        reachable ? 'On. Your routines can reach you here, even when this app is shut.'
           : denied ? 'Turned off for this app in iOS Settings. Tap to open them and allow notifications.'
+          : on && mac === 'connector-off' ? 'Allowed here, but the connector on your Mac is off, so routines cannot reach this phone. Turn it on there.'
+          : on && mac === 'no-phone' ? 'Allowed here, but your Mac has not picked this phone up yet. Open Claude Navigator on your Mac.'
+          : on && mac ? 'Allowed here, but your Mac could not register this phone with the connector. Open Claude Navigator on your Mac and try again.'
+          : on ? 'Allowed here. Waiting for your Mac to register this phone.'
           : push.why ? `This phone could not register: ${push.why}. Tap to try again.`
           : !push.folder ? 'Choose your team folder first, below, then tap here.'
           : 'Not on yet. Tap to allow notifications.',
-        on, () => { if (denied) send({ do: 'openSettings' }); else if (push.asked === 'yes' || push.why) send({ do: 'pushAgain' }); else send({ do: 'pushAsk' }); setTimeout(() => send({ do: 'pushState' }), 1200); }); }
+        reachable, () => { if (denied) send({ do: 'openSettings' }); else if (push.asked === 'yes' || push.why) send({ do: 'pushAgain' }); else send({ do: 'pushAsk' }); setTimeout(() => send({ do: 'pushState' }), 1200); }); }
     s2.append(el('div', 'sec', 'Connections'));
       opt('Claude API key', fast.hasKey ? `Saved in this phone’s Keychain${fast.keyBad ? '. Claude did NOT accept it: tap to paste it again' : ''}. Fast model only (${fast.model || 'Claude Haiku 5.5'}).` : 'Not set. Tap to paste your key. It is kept in this phone’s Keychain.', fast.hasKey && !fast.keyBad, () => { fast.keyBad = false; send({ do: 'apiKey' }); });
       { const mon = ls.get('driveMail') !== 'off', n = fast.mail.length;
@@ -940,8 +947,11 @@
     render.key = key;
   }
   // From the app: the team files as they are in iCloud Drive now.
+  // The Mac writes what it knows about reaching this phone beside the team. Older than a day and it is not
+  // worth believing: his Mac has not been on.
+  const macPush = () => (data.push && data.push.at && Date.now() - data.push.at < 864e5 ? String(data.push.s || '') : '');
   window.phoneData = d => {
-    data = { state: d.state || 'none', profiles: (d.index && d.index.profiles) || [], teams: d.teams || {} };
+    data = { state: d.state || 'none', profiles: (d.index && d.index.profiles) || [], teams: d.teams || {}, push: (d.index && d.index.push) || null };
     // Changes the Mac says it has applied are finished with (and anything older than two weeks is let go).
     if (Array.isArray(d.applied)) { const done = new Set(d.applied), n = changes.length; changes = changes.filter(c => !done.has(c.id) && Date.now() - c.at < 90 * 864e5); if (changes.length !== n || changes.length) saveChanges(); }
     else if (changes.length) saveChanges();

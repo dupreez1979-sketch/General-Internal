@@ -1889,7 +1889,7 @@ function phoneDir() {
   phoneDir.ok = base;
   return path.join(base, 'Claude Navigator Phone');
 }
-ipcMain.handle('phone-publish', async (e, docs) => {
+ipcMain.handle('phone-publish', async (e, docs, push) => {
   if (!fromOwnWindow(e) || !docs || typeof docs !== 'object') return { ok: false };
   const dir = phoneDir();
   if (!dir) return { ok: false, why: 'no-icloud' };
@@ -1906,7 +1906,7 @@ ipcMain.handle('phone-publish', async (e, docs) => {
       await put(name, text);
       index.push({ id: pid, name: String((doc.profile || {}).name || ''), color: String((doc.profile || {}).color || ''), file: name });
     }
-    await put('index.json', JSON.stringify({ v: 1, profiles: index }));
+    await put('index.json', JSON.stringify({ v: 1, profiles: index, push: push && typeof push === 'object' ? { s: String(push.s || '').slice(0, 20), at: +push.at || 0 } : null }));
     return { ok: true, dir };
   } catch (err) { return { ok: false, why: String(err && err.message || err) }; }
 });
@@ -1953,11 +1953,13 @@ ipcMain.handle('phone-push', async e => {
   if (!fromOwnWindow(e)) return { ok: false };
   const dir = phoneDir(); if (!dir) return { ok: false };
   let token = '';
-  try { const t = await fs.promises.readFile(path.join(dir, 'phone-push.json'), 'utf8'); const o = JSON.parse(t); token = typeof o.token === 'string' ? o.token.trim() : ''; } catch (err) { return { ok: false }; }
-  if (!/^[0-9a-fA-F]{64,200}$/.test(token)) return { ok: false };
-  const c = connGet(); if (!c || !c.on) return { ok: false, off: true };
-  if (connTokenSent === token) return { ok: true, already: true };
-  try { const r = await connPost('push', { token }, c.t); if (r.ok) connTokenSent = token; return { ok: !!r.ok, ready: !!(r.data && r.data.ready) }; } catch (err) { return { ok: false }; }
+  try { const t = await fs.promises.readFile(path.join(dir, 'phone-push.json'), 'utf8'); const o = JSON.parse(t); token = typeof o.token === 'string' ? o.token.trim() : ''; } catch (err) { return { ok: false, why: 'no-phone' }; }
+  if (!/^[0-9a-fA-F]{64,200}$/.test(token)) return { ok: false, why: 'no-phone' };
+  const c = connGet(); if (!c || !c.on) return { ok: false, off: true, why: 'connector-off' };
+  // Only skip the post for a token we sent to THIS address. Turning the connector off and on, or changing the
+  // address, makes a new box that has never heard of his phone.
+  if (connTokenSent === token + '|' + (c.t || '')) return { ok: true, already: true };
+  try { const r = await connPost('push', { token }, c.t); if (r.ok) connTokenSent = token + '|' + (c.t || ''); return { ok: !!r.ok, ready: !!(r.data && r.data.ready), why: r.ok ? '' : 'refused' }; } catch (err) { return { ok: false, why: 'offline' }; }
 });
 let connTokenSent = '';
 ipcMain.handle('phone-applied', async (e, ids) => {
