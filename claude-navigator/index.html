@@ -2199,45 +2199,54 @@
   dialog input:focus, dialog select:focus { box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 40%, transparent); }
   .dlg-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 
-  #toast {
-    position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 8px); background: rgba(40,40,40,.92); color: #fff;
-    border-radius: var(--r-card); padding: var(--sp-2) var(--sp-3h); display: flex; gap: var(--sp-3); align-items: center; box-shadow: var(--e-menu);
-    opacity: 0; transition: .18s ease; pointer-events: none; z-index: 95; max-width: min(560px, calc(100vw - 32px));
-    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  /* Everything the app says to you is the same card: the app's own surface, border, radius and shadow, the
+     same as its dialogs, at a size you can read from across the window. A coloured mark on the left says
+     whether it went well. Nothing is a small dark pill floating on a light app. */
+  #toast, #prog {
+    position: fixed; left: 50%; bottom: 56px; transform: translate(-50%, 10px);
+    min-width: 340px; max-width: min(580px, calc(100vw - 48px));
+    background: var(--win); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sheet);
+    box-shadow: var(--e-sheet); padding: var(--sp-3) var(--sp-3h); font-size: var(--fs-headline); line-height: 1.45;
+    opacity: 0; transition: opacity .16s ease, transform .16s ease; pointer-events: none; z-index: 95;
   }
-  #toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-  /* Something that worked is quiet. Something that did not is edged in red and stays twice as long, so a
-     failure is never mistaken for a confirmation when it goes past at the bottom of the screen. */
-  #toast.fail { background: rgba(84,24,20,.95); box-shadow: var(--e-menu), inset 3px 0 0 #FF6B5A; }
-  #toast.fail #toastMsg::before { content: ''; flex: none; width: 15px; height: 15px; margin-right: var(--sp-1h); border-radius: 50%;
-    background: #FF6B5A; display: inline-grid; place-items: center; vertical-align: -2px;
-    box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
-  #toast.fail #toastMsg { display: block; }
-  #toast.fail button { color: #FFB4A8; }
-  dialog.ask-ok { max-width: min(460px, 92vw); }
-  dialog.ask-ok h2 { margin: 0 0 var(--sp-1h); }
-  dialog.ask-ok .hint { margin: 0 0 var(--sp-2); color: var(--muted); white-space: pre-wrap; line-height: 1.45; }
+  #toast { display: flex; gap: var(--sp-2h); align-items: center; }
+  #toast.show, #prog.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #toastIc { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--good-soft); color: var(--good-ink); }
+  #toastIc svg { width: 16px; height: 16px; }
+  #toast span#toastMsg { flex: 1; min-width: 0; white-space: normal; font-weight: var(--fw-medium); }
+  #toast button { flex: none; align-self: center; border: 1px solid var(--line); background: var(--field); color: var(--text);
+    font: inherit; font-size: var(--fs-body); font-weight: var(--fw-bold); border-radius: var(--r-control); padding: var(--sp-1) var(--sp-2h); cursor: pointer; }
+  #toast button:hover { background: var(--hover); }
+  /* It did not work: the mark turns red and so does the edge. Nothing else changes, so it is the same thing
+     in a different state rather than a different object. */
+  #toast.fail { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); box-shadow: var(--e-sheet), inset 3px 0 0 var(--danger); }
+  #toast.fail #toastIc { background: var(--danger-soft); color: var(--danger-ink); }
+
+  #prog { display: grid; gap: var(--sp-1h); }
+  #prog .pr-t { display: flex; gap: var(--sp-2); align-items: baseline; }
+  #prog .pr-t b { font-weight: var(--fw-medium); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #prog .pr-t span { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--fs-body); }
+  #prog .pr-b { height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; }
+  #prog .pr-b i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .3s ease; }
+  #prog.wait .pr-b i { width: 30% !important; animation: prwait 1.2s ease-in-out infinite; }
+  @keyframes prwait { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+  /* Both at once: progress sits above the message, the same distance apart as anything else in the app. */
+  body.toasting #prog { bottom: 128px; }
+
+  /* The app asking a question is the same card again: same radius, same shadow, the same mark on the left.
+     A question that destroys something is marked in red and puts its button away from where Save sits. */
+  dialog.ask-ok { max-width: min(480px, 92vw); border-radius: var(--r-sheet); box-shadow: var(--e-sheet); }
+  dialog.ask-ok h2 { margin: 0 0 var(--sp-1h); font-size: var(--fs-headline); line-height: 1.4; padding-left: 36px; position: relative; }
+  dialog.ask-ok .ask-ic { position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 7px;
+    display: grid; place-items: center; background: var(--field); color: var(--muted); }
+  dialog.ask-danger .ask-ic { background: var(--danger-soft); color: var(--danger-ink); }
+  dialog.ask-ok .ask-ic svg { width: 15px; height: 15px; }
+  dialog.ask-ok .hint { margin: 0 0 var(--sp-3); color: var(--muted); white-space: pre-wrap; line-height: 1.5; padding-left: 36px; font-size: var(--fs-reading); }
+  dialog.ask-ok .dlg-actions { margin-top: var(--sp-2); }
   .btn.danger { background: var(--danger-soft); color: var(--danger-ink); border-color: color-mix(in srgb, var(--danger) 35%, transparent); font-weight: var(--fw-bold); }
   .btn.danger:hover { background: var(--danger); color: #fff; }
   .btn.left { margin-right: auto; }
-  /* Progress is a state, not an event. One bar, above the toast, that appears, fills and goes. It never
-     steals a toast's place, so a message can still arrive while something is downloading. */
-  #prog { position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 8px); width: min(380px, calc(100vw - 32px));
-    background: rgba(40,40,40,.92); color: #fff; border-radius: var(--r-card); padding: var(--sp-2) var(--sp-3);
-    box-shadow: var(--e-menu); opacity: 0; transition: .18s ease; pointer-events: none; z-index: 94; display: grid; gap: var(--sp-1h);
-    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-  #prog.show { opacity: 1; transform: translate(-50%, 0); }
-  body.toasting #prog { bottom: 104px; }
-  #prog .pr-t { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-body); }
-  #prog .pr-t b { font-weight: var(--fw-medium); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #prog .pr-t span { flex: none; font-variant-numeric: tabular-nums; opacity: .7; font-size: var(--fs-caption); }
-  #prog .pr-b { height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); overflow: hidden; }
-  #prog .pr-b i { display: block; height: 100%; width: 0; border-radius: 2px; background: #6cb6ff; transition: width .3s ease; }
-  #prog.wait .pr-b i { width: 35% !important; animation: prwait 1.1s ease-in-out infinite; }
-  @keyframes prwait { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
-  #toast span { white-space: normal; line-height: 1.4; }                 /* the whole message, on as many lines as it needs */
-  #toast button { flex: none; align-self: center; }
-  #toast button { background: none; border: 0; color: #6cb6ff; font-weight: var(--fw-bold); padding: 0; }
 
   /* ---------- Mac desktop app: traffic lights, draggable title areas, frosted sidebar ---------- */
   .mac-app body { background: transparent; }
@@ -2578,7 +2587,7 @@
   </form>
 </dialog>
 
-<div id="toast" role="status"><span id="toastMsg"></span><button id="toastUndo" title="Undo (Ctrl+Z)">Undo</button></div>
+<div id="toast" role="status"><span id="toastIc"></span><span id="toastMsg"></span><button id="toastUndo" title="Undo (Ctrl+Z)">Undo</button></div>
 <div id="prog" role="status" hidden><div class="pr-t"><b></b><span></span></div><div class="pr-b"><i></i></div></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
@@ -13769,6 +13778,7 @@ body { width: max-content !important; min-width: 0 !important; }
           ? '<button class="btn danger left" data-x="ok"></button><span class="dlg-spacer"></span><button class="btn-primary" data-x="no">Cancel</button>'
           : '<button class="btn" data-x="no">Cancel</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="ok"></button>'}</div>`);
       d.querySelector('h2').textContent = String(question || '').split('\n')[0];
+      d.querySelector('h2').insertAdjacentHTML('afterbegin', `<span class="ask-ic">${ico(danger ? 'warn' : 'dotc')}</span>`);
       const rest = String(question || '').split('\n').slice(1).join('\n').trim();
       if (detail || rest) { const h = d.querySelector('.hint') || d.querySelector('h2').insertAdjacentElement('afterend', Object.assign(document.createElement('p'), { className: 'hint' })); h.textContent = detail || rest; }
       d.querySelector('[data-x="ok"]').textContent = ok;
@@ -22228,6 +22238,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     toastAction = action;
     const bad = tone === 'fail' || (tone !== 'done' && TOAST_FAIL.test(String(msg || '')));
     $('toastMsg').textContent = msg;
+    $('toastIc').innerHTML = ico(bad ? 'warn' : 'check');
     $('toastUndo').hidden = !action;
     if (action) $('toastUndo').textContent = action.label;
     toastEl.classList.toggle('fail', bad);
