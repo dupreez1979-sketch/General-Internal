@@ -3,8 +3,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Chief of Staff</title>
 <style>
-  :root { --ink:#1d1d1f; --muted:#6e7377; --line:#e4e7e9; --bg:#f2f4f5; --win:#fff; --accent:#1B5A68; --warn:#B36E24; --ok:#328276; }
-  @media (prefers-color-scheme: dark) { :root { --ink:#f2f2f3; --muted:#9aa0a5; --line:#2c3033; --bg:#1c1e20; --win:#111213; } }
+  :root { --ink:#1d1d1f; --muted:#6e7377; --line:#e4e7e9; --bg:#f2f4f5; --win:#fff; --accent:#1B5A68; --warn:#B36E24; --ok:#328276; --soft:rgba(0,0,0,.025); }
+  @media (prefers-color-scheme: dark) { :root { --ink:#f2f2f3; --muted:#9aa0a5; --line:#2c3033; --bg:#1c1e20; --win:#111213;
+    --accent:#5CB3AC; --warn:#D9A54E; --ok:#5FBDA8; --soft:rgba(255,255,255,.07); } }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:var(--win); color:var(--ink); font:16px/1.35 -apple-system, "Helvetica Neue", Arial, sans-serif; overflow:hidden; -webkit-user-select:none; user-select:none; }
   #app { height:100%; display:flex; flex-direction:column; padding-top:env(safe-area-inset-top); }
@@ -24,12 +25,12 @@
     max-width:min(420px,calc(100vw - 32px)); box-shadow:0 8px 28px rgba(0,0,0,.28); opacity:0; transition:.18s ease; z-index:60; pointer-events:none; }
   #ptoast.show { opacity:1; transform:translate(-50%,0); }
   #ptoast.fail { background:rgba(84,24,20,.96); box-shadow:0 8px 28px rgba(0,0,0,.3), inset 3px 0 0 #FF6B5A; }
-  .row.rnote { border-left:3px solid var(--accent); background:rgba(0,0,0,.025); border-radius:12px; padding-left:10px; margin-bottom:4px; }
+  .row.rnote { border:1px solid var(--line); border-left:3px solid var(--accent); background:var(--soft); border-radius:12px; padding-left:10px; margin-bottom:4px; }
   .row.rnote small { color:var(--accent); font-weight:700; }
   .row.rnote .nm { cursor:pointer; }
   .rbtns { display:flex; align-items:center; gap:6px; flex:none; margin-left:auto; }
   .rgo { font:inherit; font-size:14px; font-weight:700; color:#fff; background:var(--accent); border:0; border-radius:999px; padding:7px 14px; }
-  .roff { font:inherit; font-size:14px; color:var(--dim); background:none; border:0; border-radius:999px; padding:7px 8px; }
+  .roff { font:inherit; font-size:14px; color:var(--muted); background:none; border:0; border-radius:999px; padding:7px 8px; }
   .nbody { white-space:pre-wrap; line-height:1.5; padding:4px 2px 20px; }
   .av { width:40px; height:40px; border-radius:50%; color:#fff; font-weight:700; font-size:14px; display:grid; place-items:center; flex:none; background:var(--accent); }
   .card .tx { min-width:0; flex:1; } .card b { display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

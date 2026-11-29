@@ -30,7 +30,7 @@
     --side: #ececec;
     --line: #dedede;
     --text: #1d1d1f;
-    --muted: #86868b;
+    --muted: #656A6E;
     --hover: rgba(0,0,0,.045);
     --sel: rgba(0,0,0,.085);
     --accent: #007aff;
@@ -974,8 +974,8 @@
   .staff-run .sr-ask { display: flex; gap: var(--sp-2); align-items: flex-start; margin: var(--sp-2) 0; } .staff-run .sr-ask textarea { flex: 1; font: inherit; padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--field); color: var(--text); resize: vertical; }
   dialog.plan-dlg { width: min(640px, calc(100vw - 32px)); }
   dialog.plan-dlg .mt-b { display: flex; gap: var(--sp-1h); align-items: center; flex: none; } dialog.plan-dlg .mt-b .ico { padding: 0 var(--sp-2); font-size: var(--fs-title); line-height: 1; }
-  dialog.plan-dlg .mt.done > div { opacity: .5; } dialog.plan-dlg .mt.done b { text-decoration: line-through; } dialog.plan-dlg .cn-left { color: var(--muted); font-size: var(--fs-sm); } dialog.plan-dlg .bplan { margin: var(--sp-2) 0; }
-  .bplan .bp-into { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); border-bottom: 1px solid var(--line); } .bplan .bp-into select { font: inherit; max-width: 60%; }
+  dialog.plan-dlg .mt.done > div { opacity: .5; } dialog.plan-dlg .mt.done b { text-decoration: line-through; } dialog.plan-dlg .cn-left { color: var(--muted); font-size: var(--fs-caption); } dialog.plan-dlg .bplan { margin: var(--sp-2) 0; }
+  .bplan .bp-into { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-caption); color: var(--muted); border-bottom: 1px solid var(--line); } .bplan .bp-into select { font: inherit; max-width: 60%; }
   .bplan { border: 1px solid var(--line); border-radius: var(--r-card); background: var(--win); margin: var(--sp-1) 0 var(--sp-2); overflow: hidden; }
   .bplan .bp-h { padding: var(--sp-2) var(--sp-3); font-weight: var(--fw-bold); font-size: var(--fs-body); background: color-mix(in srgb, var(--accent) 7%, var(--win)); border-bottom: 1px solid var(--line); }
   .bplan .bp-list { display: grid; max-height: 46vh; overflow-y: auto; }
@@ -1798,7 +1798,7 @@
   .rnote-card .btns { align-self: center; display: flex; align-items: center; gap: var(--sp-1h); }
   .rnote-card .go { flex: none; font: inherit; font-size: var(--fs-body); font-weight: var(--fw-bold); color: #fff; border: 0; cursor: pointer;
     background: var(--who); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-2h); }
-  .rnote-card .off { flex: none; font: inherit; font-size: var(--fs-body); color: var(--dim); border: 0; background: none; cursor: pointer;
+  .rnote-card .off { flex: none; font: inherit; font-size: var(--fs-body); color: var(--muted); border: 0; background: none; cursor: pointer;
     padding: var(--sp-1) var(--sp-1h); border-radius: var(--r-pill); }
   .rnote-card .off:hover { background: var(--hover); color: var(--text); }
   .rnote-card .bd { cursor: pointer; }
