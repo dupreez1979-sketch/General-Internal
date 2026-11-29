@@ -3071,7 +3071,7 @@
     if (fsState.applying || fsState.timerPending) { fsState.pullAfter = true; return; }
     const scanAt = Date.now();
     fsState.sig = '';                  // the disk may have changed: the next write checks everything again
-    const entries = await window.navigatorApp.fsScan();
+    let entries = await window.navigatorApp.fsScan();
     if (!entries) return;
     if (entries.error || !Array.isArray(entries)) {
       if (!fsState.warnedScan) {
@@ -3085,6 +3085,11 @@
       return;
     }
     fsState.warnedScan = false;
+    // A folder the Mac would not let us read arrives as a marker at the front of the list. Without it a partial
+    // read looks exactly like a complete one, and the pass at the end removes everything it did not see: one
+    // folder refusing to open would take a staff member's whole history out of the app.
+    let incomplete = false;
+    if (entries[0] && entries[0].kind === 'incomplete') { incomplete = true; entries = entries.slice(1); }
     // Something changed in the app while the folder was being read: read again once that is written.
     if (fsState.applying || fsState.timerPending || (fsState.savedAt || 0) > scanAt) { fsState.pullAfter = true; if (!fsState.applying) scheduleApply(); return; }
     // An empty folder while the app still has folders on disk almost always means the folder is unreachable,
@@ -3149,15 +3154,25 @@
         relNode.set(e.rel, n);
         seen.add(n);
       }
-      const gone = [];
-      walk(state.tree, n => { if (n.path && !seen.has(n)) gone.push(n.id); });
-      for (const id of outermost(gone)) {
-        const l = locate(id);
-        if (!l) continue;
-        // A chat's link file deleted in Finder: its artifacts (still on disk) stay, next to where the chat was.
-        const keep = l.node.type === 'link' && l.node.children ? l.node.children.filter(c => seen.has(c)) : [];
-        l.list.splice(l.index, 1, ...keep);
-        changed = true;
+      // Anything new is still added above. Taking things away is the dangerous half, so it only happens when
+      // the whole folder was read. A partial read tells us nothing about what is missing.
+      if (incomplete) {
+        if (!fsState.warnedPartial) {
+          fsState.warnedPartial = true;
+          toast('A folder on this Mac would not open, so nothing was removed from the app and anything new was still added. It is usually a permission: System Settings, Privacy & Security, Files and Folders.', null, 'fail');
+        }
+      } else {
+        fsState.warnedPartial = false;
+        const gone = [];
+        walk(state.tree, n => { if (n.path && !seen.has(n)) gone.push(n.id); });
+        for (const id of outermost(gone)) {
+          const l = locate(id);
+          if (!l) continue;
+          // A chat's link file deleted in Finder: its artifacts (still on disk) stay, next to where the chat was.
+          const keep = l.node.type === 'link' && l.node.children ? l.node.children.filter(c => seen.has(c)) : [];
+          l.list.splice(l.index, 1, ...keep);
+          changed = true;
+        }
       }
       const map = {};
       walk(state.tree, n => { if (n.path) map[n.id] = n.path; });

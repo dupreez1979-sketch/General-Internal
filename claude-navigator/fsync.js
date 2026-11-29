@@ -127,7 +127,7 @@ class FolderSync {
       entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       const parts = await Promise.all(entries.map(async e => {
         const abs = path.join(dir, e.name), rel = this.rel(abs);
-        let st; try { st = await gate(() => fs.promises.lstat(abs)); } catch (err) { return null; }
+        let st; try { st = await gate(() => fs.promises.lstat(abs)); } catch (err) { return { list: [], unreadable: true }; }
         if (st.isSymbolicLink()) return null;
         stats.entries++;
         const ext = path.extname(e.name).toLowerCase(), ino = String(st.ino), mtime = st.mtime.toISOString();
@@ -149,7 +149,7 @@ class FolderSync {
       return { list, unreadable };
     };
     const top = await walk(this.root, null), out = top.list;
-    if (top.unreadable) out.unreadable = true;
+    if (top.unreadable) { out.unreadable = true; out.unshift({ rel: '', parentRel: null, kind: 'incomplete' }); }
     for (const k of [...this.links.keys()]) if (!seen.has(k)) { this.links.delete(k); this.linksDirty = true; }
     if (this.linksDirty && this.cacheFile) { this.linksDirty = false; fs.promises.writeFile(this.cacheFile, JSON.stringify([...this.links])).catch(() => {}); }
     stats.ms = Date.now() - stats.started; this.lastScan = stats;
