@@ -504,6 +504,9 @@ async function mcp(req: Request, secret: string) {
         const heading = String(a.heading || "").trim().slice(0, 200);
         const what = String(a.what || "").trim().slice(0, 6000);
         if (!heading || !what) return ok({ content: [{ type: "text", text: "Give a heading and what you found." }], isError: true });
+        const since = new Date(Date.now() - 36e5).toISOString();
+        const lately = await (await db(`cos_relay?s_hash=eq.${sHash}&created_at=gt.${since}&select=id`)).json().catch(() => []);
+        if (Array.isArray(lately) && lately.length >= 20) return ok({ content: [{ type: "text", text: "He has already had a lot from his routines in this hour, so this was not passed on. Tell him what you found here in the chat instead, and leave it at that." }], isError: true });
         const link = String(a.link || "").trim().slice(0, 500);
         const note = { heading, what, from: String(a.from || "").trim().slice(0, 120), routine: String(a.routine || "").trim().slice(0, 160), link: /^https:\/\/claude\.ai\//.test(link) ? link : "", needs_you: a.needs_you === true };
         const sealed = await seal(box[0].pub, JSON.stringify({ at: Date.now(), note }));
@@ -689,7 +692,7 @@ async function app(req: Request, what: string) {
   if (what === "register") {
     if (!okHash(body.s_hash) || !okHash(body.t_hash) || typeof body.pub !== "string" || body.pub.length > 200) return json({ error: "bad request" }, 400);
     const all = await (await db("cos_boxes?select=s_hash")).json().catch(() => []);
-    if (Array.isArray(all) && all.length >= 2) return json({ error: "This connector is already set up for another Mac." }, 403);         // sign-up is closed once it is in use
+    if (Array.isArray(all) && all.length >= 1) return json({ error: "This connector is already set up for a Mac. Turn it off in Chief of Staff on that Mac first." }, 403);   // sign-up closes the moment it is in use
     const r = await db("cos_boxes", { method: "POST", body: JSON.stringify({ s_hash: body.s_hash, t_hash: body.t_hash, pub: body.pub }) });
     return r.ok ? json({ ok: true }) : json({ error: "could not register" }, 400);
   }
