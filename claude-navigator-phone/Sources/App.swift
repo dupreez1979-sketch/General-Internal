@@ -23,12 +23,19 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         UserDefaults.standard.set(error.localizedDescription, forKey: "pushError")
         NotificationCenter.default.post(name: .pushToken, object: "")
     }
+    // Tapping one: the note's own id is kept so the page can open that conversation, not just the app.
+    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        let id = r.notification.request.content.userInfo["note"] as? String ?? ""
+        if !id.isEmpty { UserDefaults.standard.set(id, forKey: "pushOpened") }
+        NotificationCenter.default.post(name: .pushOpen, object: id)
+        done()
+    }
     // A routine's note while the app is open: still shown, so it is never missed.
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         done([.banner, .sound, .list])
     }
 }
-extension Notification.Name { static let pushToken = Notification.Name("pushToken") }
+extension Notification.Name { static let pushToken = Notification.Name("pushToken"); static let pushOpen = Notification.Name("pushOpen") }
 
 @main
 struct ChiefOfStaffApp: App {
@@ -65,6 +72,7 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         ui.scrollView.bounces = false
         ui.isOpaque = false
         claude.allowsBackForwardNavigationGestures = true
+        NotificationCenter.default.addObserver(forName: .pushOpen, object: nil, queue: .main) { [weak self] _ in self?.tellPush() }
         NotificationCenter.default.addObserver(forName: .pushToken, object: nil, queue: .main) { [weak self] n in
             guard let self = self, let t = n.object as? String else { return }
             self.savePushToken(t); self.tellPush()
@@ -192,7 +200,9 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
     func tellPush() {
         let token = UserDefaults.standard.string(forKey: "pushToken") ?? ""
         let asked = UserDefaults.standard.string(forKey: "pushAsked") ?? ""
-        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked, "why": UserDefaults.standard.string(forKey: "pushError") ?? "", "folder": folderURL() != nil]
+        let opened = UserDefaults.standard.string(forKey: "pushOpened") ?? ""
+        if !opened.isEmpty { UserDefaults.standard.set("", forKey: "pushOpened") }
+        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked, "why": UserDefaults.standard.string(forKey: "pushError") ?? "", "folder": folderURL() != nil, "open": opened]
         guard let data = try? JSONSerialization.data(withJSONObject: payload), let text = String(data: data, encoding: .utf8) else { return }
         ui.evaluateJavaScript("window.phonePush && window.phonePush(\(text))", completionHandler: nil)
     }

@@ -26,6 +26,10 @@
   #ptoast.fail { background:rgba(84,24,20,.96); box-shadow:0 8px 28px rgba(0,0,0,.3), inset 3px 0 0 #FF6B5A; }
   .row.rnote { border-left:3px solid var(--accent); background:rgba(0,0,0,.025); border-radius:12px; padding-left:10px; margin-bottom:4px; }
   .row.rnote small { color:var(--accent); font-weight:700; }
+  .row.rnote .nm { cursor:pointer; }
+  .rbtns { display:flex; align-items:center; gap:6px; flex:none; margin-left:auto; }
+  .rgo { font:inherit; font-size:14px; font-weight:700; color:#fff; background:var(--accent); border:0; border-radius:999px; padding:7px 14px; }
+  .roff { font:inherit; font-size:14px; color:var(--dim); background:none; border:0; border-radius:999px; padding:7px 8px; }
   .nbody { white-space:pre-wrap; line-height:1.5; padding:4px 2px 20px; }
   .av { width:40px; height:40px; border-radius:50%; color:#fff; font-weight:700; font-size:14px; display:grid; place-items:center; flex:none; background:var(--accent); }
   .card .tx { min-width:0; flex:1; } .card b { display:block; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -154,7 +158,7 @@
   // What you have done here that the Mac has not picked up yet. Shown straight away, and sent to the Mac through iCloud.
   let changes = []; try { changes = JSON.parse(ls.get('changes') || '[]'); } catch (e) { changes = []; }
   const saveChanges = () => { ls.set('changes', JSON.stringify(changes)); let use = null; try { const u = useNow(); use = { m: u.m, cost: Math.round(useCost(u) * 1000) / 1000, n: u.n }; } catch (e) { /* sent next time */ } send({ do: 'save', json: JSON.stringify({ v: 1, changes, use }) }); };
-  const CHANGE_SAID = { done: 'Marked done. Your Mac will pick it up.', note: 'Added to their list.', file: 'Filed. Your Mac will put it there.', chat: 'Saved to their work.', remember: 'I will remember that.' };
+  const CHANGE_SAID = { done: 'Marked done. Your Mac will pick it up.', note: 'Added to their list.', file: 'Filed. Your Mac will put it there.', chat: 'Saved to their work.', remember: 'I will remember that.', noteread: 'Dismissed. Your Mac clears it too.' };
   const change = c => { changes.push(Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), pid: ui.pid }, c)); saveChanges(); render(); if (CHANGE_SAID[c.type]) toast(CHANGE_SAID[c.type]); };
   const sameUrl = (a, b) => String(a || '').replace(/[?#].*$/, '').replace(/\/$/, '') === String(b || '').replace(/[?#].*$/, '').replace(/\/$/, '');
   // An action is work you can carry on: a chat, a note that starts one, or a Claude Code session. Everything
@@ -317,7 +321,14 @@
   // Being told when a routine has something. iOS gives one chance to ask, so it is asked once, the first time
   // this version opens, and never again. Saying no changes nothing else: the notes still wait in the app.
   let push = { on: false, asked: ls.get('pushAsked') || '', why: '', folder: true };
-  window.phonePush = a => { push = { on: !!(a && a.on), asked: (a && a.asked) || '', why: (a && a.why) || '', folder: !!(a && a.folder) }; if (push.asked) ls.set('pushAsked', push.asked); render(); };
+  window.phonePush = a => {
+    push = { on: !!(a && a.on), asked: (a && a.asked) || '', why: (a && a.why) || '', folder: !!(a && a.folder) };
+    if (push.asked) ls.set('pushAsked', push.asked);
+    render();
+    // Tapping the notification is already you saying you are interested, so it opens the conversation itself.
+    const open = a && a.open;
+    if (open) setTimeout(() => { try { noteGoById(open); } catch (e) { /* the card is still on the home screen */ } }, 300);
+  };
   setTimeout(() => { send({ do: 'pushState' }); if (!ls.get('pushAsked')) { ls.set('pushAsked', 'asking'); send({ do: 'pushAsk' }); } }, 2500);
   function agendaPaint(s) {
     if (!mailOn()) return; agendaLoad(false);
@@ -358,18 +369,43 @@
   // What a routine has told you. The Mac sends these across with the team; opening one shows what it said and
   // offers to carry on in Claude, which is where the staff member is.
   function notesPaint(s) {
-    const t = team(), list = (t && t.notes) || [];
+    let gone = []; try { gone = JSON.parse(ls.get('notesGone') || '[]'); } catch (e) { gone = []; }
+    const t = team(), list = ((t && t.notes) || []).filter(x => !gone.includes(x.id));
     if (!list.length) return;
     s.append(el('div', 'sec', 'From your routines'));
     for (const n of list.slice().reverse()) {
-      const b = el('button', 'row rnote'), st = (t.nodes || []).find(z => z.name === n.from);
+      const b = el('div', 'row rnote'), st = (t.nodes || []).find(z => z.name === n.from);
       const av = el('span', 'av sm', initials(n.from || 'R')); if (st && st.color) av.style.background = st.color;
       const nm = el('div', 'nm', n.heading);
       nm.append(el('span', '', [n.from, n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? ago(n.at) : ''].filter(Boolean).join(' \u00b7 ')));
-      b.append(av, nm, el('small', '', n.needs ? 'Answer' : 'Read'));
-      b.onclick = () => noteOpen(n, st);
+      const go = el('button', 'rgo', 'Open'); go.onclick = e => { e.stopPropagation(); noteGo(n, st); };
+      const off = el('button', 'roff', 'Dismiss'); off.onclick = e => { e.stopPropagation(); noteDrop(n); };
+      const btns = el('span', 'rbtns'); btns.append(go, off);
+      b.append(av, nm, btns);
+      nm.onclick = () => noteGo(n, st);
       s.append(b);
     }
+  }
+  // Opening a note puts what the routine said at the top of the conversation and asks the staff member about
+  // it, the same as the Mac. Dismissing it clears it here and on the Mac.
+  function noteGo(n, st) {
+    ui.note = null;
+    const t = team(), who = st || (t && (t.nodes || []).find(z => z.name === n.from)) || chiefOf();
+    home.conv.push({ q: n.heading || 'From a routine', a: n.what || '', src: 'routine', busy: false, target: who, link: n.link || '' });
+    if (home.conv.length > 8) home.conv.shift();
+    noteDrop(n, true);
+    homeAsk(`${who && !who.chief ? who.name + ': ' : ''}about \u201c${n.heading}\u201d, talk me through it. What would you do, and what do you need from me?`);
+  }
+  function noteGoById(id) {
+    const t = team(), n = ((t && t.notes) || []).find(x => x.id === id);
+    if (n) return noteGo(n, (t.nodes || []).find(z => z.name === n.from));
+    ui.tab = 'today'; render();
+  }
+  function noteDrop(n, quiet) {
+    const t = team(); if (t && Array.isArray(t.notes)) t.notes = t.notes.filter(x => x.id !== n.id);
+    try { const gone = JSON.parse(ls.get('notesGone') || '[]'); gone.push(n.id); ls.set('notesGone', JSON.stringify(gone.slice(-200))); } catch (e) { /* this screen already drops it */ }
+    change({ type: 'noteread', note: n.id });
+    if (!quiet) render();
   }
   function noteOpen(n, st) {
     const back = el('div', 'top'), x = el('button', 'ibtn', '\u2039'); x.onclick = () => { ui.note = null; render(); };
@@ -407,11 +443,13 @@
       s.append(el('div', 'hq', e.q));
       const a = el('div', 'ha' + (e.src === 'none' ? ' none' : ''));
       if (e.busy) a.append(el('span', 'hw', e.src === 'granola' ? 'Looking through your meetings…' : e.src === 'api' ? 'Thinking…' : 'Checking…'));
+      else if (e.src === 'routine') a.append(Object.assign(el('div', 'nbody'), { textContent: e.a || '' }));
       else { const lines = String(e.a).split('\n').map(x => x.trim()).filter(Boolean); a.append(el('b', '', (lines[0] || '').replace(/^[-•*]\s+/, ''))); if (lines.length > 1) { const ul = el('ul'); for (const l of lines.slice(1)) ul.append(el('li', '', l.replace(/^([-•*]|\d+[.)])\s+/, ''))); a.append(ul); } }
       s.append(a);
       if (!e.busy) {
-        const foot = el('div', 'hsrc'); foot.append(el('span', '', e.src === 'phone' ? 'Read from the team’s lists' : e.src === 'granola' ? 'Answered from your meetings' : e.src === 'api' ? `Answered by Claude’s fast model${e.ms ? ' in ' + (e.ms / 1000).toFixed(1) + ' s' : ''}${(e.used || []).length ? ', after looking at ' + e.used.join(' and ') : ''}` : 'Not answered'));
+        const foot = el('div', 'hsrc'); foot.append(el('span', '', e.src === 'routine' ? 'Sent in by the routine' : e.src === 'phone' ? 'Read from the team’s lists' : e.src === 'granola' ? 'Answered from your meetings' : e.src === 'api' ? `Answered by Claude’s fast model${e.ms ? ' in ' + (e.ms / 1000).toFixed(1) + ' s' : ''}${(e.used || []).length ? ', after looking at ' + e.used.join(' and ') : ''}` : 'Not answered'));
         const link = (label, run) => { const b = el('button', '', label); b.onclick = run; foot.append(b); };
+        if (e.src === 'routine' && e.link) link('Open the Routine', () => chat(e.link, e.target && e.target.name ? e.target.name : 'Claude'));
         if (e.act && !e.act.did) link(`Put It on the ${e.act.who}’s List`, () => { changes.push({ id: newId(), at: Date.now(), pid: ui.pid, type: 'note', staff: e.act.staff, text: e.act.text, why: e.act.why || '' }); saveChanges(); e.act.did = true; chime('made'); render(); });
         if (e.act && e.act.did) foot.append(el('span', 'ok', `On the ${e.act.who}’s list`));
         if (e.keep && !e.kept) link(e.target.chief ? 'Put It on My Chief of Staff’s List' : `Put It on the ${e.target.name}’s List`, () => { changes.push({ id: newId(), at: Date.now(), pid: ui.pid, type: 'note', staff: e.target.id, text: ('Asked on the phone: ' + e.q).slice(0, 300) }); saveChanges(); e.kept = true; chime('made'); render(); });

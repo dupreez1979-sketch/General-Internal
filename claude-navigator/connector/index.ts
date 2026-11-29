@@ -29,13 +29,13 @@ async function apnsToken(): Promise<string> {
   return apnsJwt.v;
 }
 // A note from a routine, to every phone this box has registered. A token Apple no longer knows is dropped.
-async function pushNote(sHash: string, title: string, body: string) {
+async function pushNote(sHash: string, title: string, body: string, noteId = "") {
   try {
     if (!APNS.topic()) return;
     const rows = await (await db(`cos_push?s_hash=eq.${sHash}&select=id,token&limit=5`)).json().catch(() => []);
     if (!Array.isArray(rows) || !rows.length) return;
     const jwt = await apnsToken(); if (!jwt) return;
-    const payload = JSON.stringify({ aps: { alert: { title: title.slice(0, 120), body: body.slice(0, 300) }, sound: "default", "interruption-level": "active" }, from: "routine" });
+    const payload = JSON.stringify({ aps: { alert: { title: title.slice(0, 120), body: body.slice(0, 300) }, sound: "default", "interruption-level": "active" }, from: "routine", note: noteId });
     for (const row of rows) {
       const r = await fetch(`https://api.push.apple.com/3/device/${row.token}`, { method: "POST", headers: { authorization: `bearer ${jwt}`, "apns-topic": APNS.topic(), "apns-push-type": "alert", "apns-priority": "10" }, body: payload });
       if (r.status === 410 || r.status === 400) await db(`cos_push?id=eq.${row.id}`, { method: "DELETE" }).catch(() => null);
@@ -506,8 +506,12 @@ async function mcp(req: Request, secret: string) {
         await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 2 * 864e5).toISOString()}`, { method: "DELETE" });
         const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });
         if (!r.ok) return ok({ content: [{ type: "text", text: "It could not be passed to his app just now. Try again in a moment." }], isError: true });
+        // The row's own id is the id his app gives the note, so sending it with the push lets a tap open that
+        // note's conversation rather than just the app.
+        let noteId = "";
+        try { const made = await r.json(); if (Array.isArray(made) && made[0] && typeof made[0].id === "string") noteId = made[0].id; } catch (e) { /* the app still collects it */ }
         // The useful thing is the title, who it came from is the line under it: the same way round as his app.
-        await pushNote(sHash, heading, [note.from, note.routine].filter(Boolean).join(" \u00b7 ") || "From a routine");
+        await pushNote(sHash, heading, [note.from, note.routine].filter(Boolean).join(" · ") || "From a routine", noteId);
         return ok({ content: [{ type: "text", text: "Told him in his Chief of Staff app. It is at the top of his panel, marked as coming from a routine, and he can open it there and carry on talking to you. Do not also email him about this, and do not say he has read it." }] });
       }
       // A small question for his Mac. It is left for the app to collect, and this call waits (up to about 25 seconds)

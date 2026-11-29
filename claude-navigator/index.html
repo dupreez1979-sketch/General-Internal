@@ -1795,18 +1795,13 @@
   .rnote-card .from { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .07em; color: var(--who);
     font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rnote-card b { font-size: var(--fs-headline); font-weight: var(--fw-medium); line-height: 1.35; }
-  .rnote-card .go { align-self: center; flex: none; font-size: var(--fs-body); font-weight: var(--fw-bold); color: #fff;
+  .rnote-card .btns { align-self: center; display: flex; align-items: center; gap: var(--sp-1h); }
+  .rnote-card .go { flex: none; font: inherit; font-size: var(--fs-body); font-weight: var(--fw-bold); color: #fff; border: 0; cursor: pointer;
     background: var(--who); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-2h); }
-  /* The note itself: the person first, then what they said, in their colour. */
-  .note-dlg { border-radius: var(--r-sheet); box-shadow: var(--e-sheet); border-top: 4px solid var(--who); }
-  .note-dlg .rn-head { display: grid; grid-template-columns: 44px 1fr; gap: var(--sp-3); align-items: start; margin-bottom: var(--sp-3); }
-  .note-dlg .rn-head .av { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
-    background: var(--who); color: #fff; font-weight: var(--fw-bold); font-size: var(--fs-headline); letter-spacing: .02em; }
-  .note-dlg .rn-head .from { display: block; font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .07em;
-    color: var(--who); font-weight: var(--fw-bold); margin-bottom: 3px; }
-  .note-dlg .rn-head b { font-size: var(--fs-title); font-weight: var(--fw-bold); line-height: 1.3; display: block; }
-  .note-dlg .note-body { max-height: 46vh; overflow: auto; white-space: pre-wrap; line-height: 1.6; font-size: var(--fs-reading);
-    padding: var(--sp-3) var(--sp-3h); background: color-mix(in srgb, var(--who) 5%, var(--field)); border-radius: var(--r-card); }
+  .rnote-card .off { flex: none; font: inherit; font-size: var(--fs-body); color: var(--dim); border: 0; background: none; cursor: pointer;
+    padding: var(--sp-1) var(--sp-1h); border-radius: var(--r-pill); }
+  .rnote-card .off:hover { background: var(--hover); color: var(--text); }
+  .rnote-card .bd { cursor: pointer; }
   .bot-ctx-x { margin-left: auto; border: 0; background: none; color: inherit; opacity: .55; cursor: pointer; padding: 0 var(--sp-h); display: grid; place-items: center; }
   .bot-ctx-x:hover { opacity: 1; }
   .cos-cal { padding: var(--sp-2h) var(--sp-3h) 0; display: grid; gap: var(--sp-2); }
@@ -18385,7 +18380,7 @@ body { width: max-content !important; min-width: 0 !important; }
         const st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === x.from);
         return { ic: 'routine', who: st ? { name: st.name, color: st.color || '' } : (x.from ? { name: x.from, color: '' } : null),
           title: x.heading, sub: [x.from, x.routine ? `\u201c${x.routine}\u201d` : '', ago(x.at)].filter(Boolean).join(' \u00b7 '),
-          go: x.needs ? 'Answer' : 'Read', run: () => rnoteOpen(x.id) };
+          run: () => rnoteGo(x.id), off: () => rnoteDrop(x.id) };
       }) });
     } catch (e) { /* the rest of the brief still shows */ }
     try { const l = botLately(p, t); if (l.length) out.push({ h: 'Where you left off', items: l }); } catch (e) { /* the rest of the brief still shows */ }
@@ -19278,29 +19273,20 @@ body { width: max-content !important; min-width: 0 !important; }
       const who = n.from || 'A routine';
       // The useful thing first, who it came from underneath: on a banner the title is what you read, and the
       // machinery is not the point. The same way round as the card inside the app.
-      notify('routine', n.id, n.heading || `${who} has something`, [who, n.routine].filter(Boolean).join(' \u00b7 '), () => rnoteOpen(n.id));
+      notify('routine', n.id, n.heading || `${who} has something`, [who, n.routine].filter(Boolean).join(' \u00b7 '), () => rnoteGo(n.id));
     } catch (e) { /* the panel still has it */ }
   }
-  function rnoteOpen(id) {
+  // Opening a note opens the conversation about it. Clicking a notification is already you saying you are
+  // interested, so there is nothing to confirm and no dialog in the way. Ignoring it leaves it in the panel.
+  function rnoteGo(id) {
     const n = cosNotes.find(x => x.id === id); if (!n) return;
-    if (!n.read) { n.read = true; rnoteSave(); try { dockRender(); } catch (e) { /* no dock */ } }
-    const t0 = cosTeam(), st0 = t0 && (t0.nodes || []).find(z => z.kind === 'staff' && z.name === n.from);
-    const col = (st0 && st0.color) || 'var(--accent)';
-    const d = mailDlg('granola-dlg note-dlg', '<div class="rn-head"><span class="av"></span><div><span class="from"></span><b></b></div></div><div class="note-body"></div><div class="dlg-actions"><button class="btn" data-x="gone">Nothing Needed</button><span class="dlg-spacer"></span><button class="btn" data-x="task">Open the Routine</button><button class="btn-primary" data-x="talk">Talk About This</button></div>');
-    d.style.width = 'min(640px, 92vw)';
-    d.style.setProperty('--who', col);
-    d.querySelector('.av').textContent = cosInitials({ name: n.from || 'R' });
-    d.querySelector('.rn-head .from').textContent = [n.from || 'A routine', n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? ago(n.at) : ''].filter(Boolean).join('  \u00b7  ');
-    d.querySelector('.rn-head b').textContent = n.heading || 'From a routine';
-    d.querySelector('.note-body').textContent = n.what || '';
-    d.querySelector('[data-x="task"]').hidden = !n.link;
-    d.addEventListener('click', e => {
-      const x = e.target.dataset && e.target.dataset.x; if (!x) return;
-      if (x === 'gone') { cosNotes = cosNotes.filter(y => y.id !== n.id); rnoteSave(); try { cosBotSoon(); dockRender(); } catch (er) { /* drawn next time */ } }
-      if (x === 'task' && n.link) { setApp('claude'); go({ kind: 'page', url: n.link }); }
-      if (x === 'talk') rnoteTalk(n);
-      d.close();
-    });
+    if (!n.read) { n.read = true; rnoteSave(); }
+    try { dockRender(); cosBotSoon(); } catch (e) { /* drawn next time */ }
+    rnoteTalk(n);
+  }
+  function rnoteDrop(id) {
+    cosNotes = cosNotes.filter(y => y.id !== id); rnoteSave();
+    try { dockRender(); cosBotSoon(); } catch (e) { /* drawn next time */ }
   }
   // Talking about it happens here, in the Chief of Staff panel, with what the routine said already said. No
   // empty chat to paste into and nowhere else to go. Claude's own conversation is still one button away, under
@@ -19309,6 +19295,8 @@ body { width: max-content !important; min-width: 0 !important; }
     const t = cosTeam(), st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === n.from);
     setApp('cos');
     botWith({ id: st ? st.id : '', name: n.from || 'staff member', role: (st && st.role) || '', routine: n.routine || '', heading: n.heading || '', what: n.what || '', at: n.at || 0, link: n.link || '' });
+    // What the routine actually said, first, so it can be read here rather than in a box over the top.
+    try { botS.conv.push({ id: ++botS.n, q: n.heading || 'From a routine', ask: '', a: n.what || '', src: 'routine', link: n.link || '', busy: false, noAct: true, acts: [], ctx: null }); } catch (e) { /* the question still carries it */ }
     botAskNew('Talk me through it. What would you do, what do you need from me, and is any of it for someone else?', { claude: true, label: n.heading });
   }
   async function connPoll() {
@@ -19586,12 +19574,13 @@ body { width: max-content !important; min-width: 0 !important; }
       host.appendChild(a);
       if (e.busy) continue;
       const src = document.createElement('div'); src.className = 'bsrc';
-      src.appendChild(Object.assign(document.createElement('span'), { textContent: e.list ? 'Read from the team\u2019s lists' : e.src === 'mac' ? 'Answered on your Mac' : e.src === 'granola' ? 'Answered from your meetings' : e.src === 'chat' ? 'In Claude\u2019s chat' : e.src === 'api' ? `Answered by Claude\u2019s ${e.tier === 'smart' ? 'fuller' : 'fast'} model${e.ms ? ' in ' + (e.ms / 1000).toFixed(1) + ' s' : ''}${e.used && e.used.length ? ', after looking at ' + e.used.join(' and ') : ''}` : 'Answered by Claude' }));
+      src.appendChild(Object.assign(document.createElement('span'), { textContent: e.list ? 'Read from the team\u2019s lists' : e.src === 'mac' ? 'Answered on your Mac' : e.src === 'granola' ? 'Answered from your meetings' : e.src === 'routine' ? 'Sent in by the routine' : e.src === 'chat' ? 'In Claude\u2019s chat' : e.src === 'api' ? `Answered by Claude\u2019s ${e.tier === 'smart' ? 'fuller' : 'fast'} model${e.ms ? ' in ' + (e.ms / 1000).toFixed(1) + ' s' : ''}${e.used && e.used.length ? ', after looking at ' + e.used.join(' and ') : ''}` : 'Answered by Claude' }));
       const lnk = (label, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', run); src.appendChild(b); };
       if (e.src === 'granola') { (e.cites || []).forEach((id, i) => { const g = gran.list.find(x => x.id === id); lnk(g ? `\u25C9 ${g.title.slice(0, 28)}${g.title.length > 28 ? '\u2026' : ''}` : `Source ${i + 1}`, () => (g ? granMeetingDlg(g) : openExternal('https://notes.granola.ai/d/' + id))); }); lnk('Ask Claude instead', () => botAskNew(e.ask, { claude: true, label: e.q })); }
       if (e.src === 'api') { if (e.tier !== 'smart') lnk('Think harder', () => botAskNew(e.ask, { smart: true, label: e.q })); lnk('Ask in Claude\u2019s chat', () => botAskNew(e.ask, { claude: true, label: e.q })); }
       if (e.src === 'mac') lnk('Ask Claude to dig deeper', () => botAskNew(e.ask, { claude: true, label: e.q }));
       if (e.src === 'chat') lnk('Show the Chat', () => { botS.chat = true; cosBotRender(); });
+      if (e.src === 'routine' && e.link) lnk('Open the Routine', () => { setApp('claude'); go({ kind: 'page', url: e.link }); });
       if (!e.fail && e.src !== 'chat') lnk('Read aloud', () => botSpeak(e.a.split('\n')[0]));
       host.appendChild(src);
       if (e.fail) continue;
@@ -20259,16 +20248,17 @@ body { width: max-content !important; min-width: 0 !important; }
   // reads as a message from the person whose routine it was: their colour, their name, what they ran, and
   // what they want to say. Nothing else in the app looks like this.
   function botRoutineCard(i) {
-    const c = document.createElement('button'); c.type = 'button'; c.className = 'rnote-card';
+    const c = document.createElement('div'); c.className = 'rnote-card';
     const col = (i.who && i.who.color) || 'var(--accent)';
     c.style.setProperty('--who', col);
-    c.innerHTML = '<span class="av"></span><span class="bd"><span class="from"></span><b></b></span><span class="go"></span>';
+    c.innerHTML = '<span class="av"></span><span class="bd"><span class="from"></span><b></b></span><span class="btns"><button type="button" class="go">Open</button><button type="button" class="off">Dismiss</button></span>';
     c.querySelector('.av').textContent = cosInitials({ name: (i.who && i.who.name) || 'R' });
     c.querySelector('.from').textContent = i.sub || '';
     c.querySelector('b').textContent = i.title;
-    c.querySelector('.go').textContent = i.go || 'Read';
     c.title = i.title + (i.sub ? '\n' + i.sub : '');
-    c.addEventListener('click', i.run);
+    c.querySelector('.go').addEventListener('click', i.run);
+    c.querySelector('.bd').addEventListener('click', i.run);
+    if (i.off) c.querySelector('.off').addEventListener('click', i.off); else c.querySelector('.off').remove();
     return c;
   }
   function botCard(sg, cls) {
@@ -20469,6 +20459,10 @@ body { width: max-content !important; min-width: 0 !important; }
             const f = staffFolder(st, p), name = String(c.text).slice(0, 300);
 const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
             if (f && !workItems(f).some(x => !x.done && x.name === name)) { insertInto(f.id, Object.assign(Link(name, 'https://claude.ai/new?q=' + encodeURIComponent(name + (why ? '\n\nBackground: ' + why : ''))), { fromPhone: true, fromNote: true }, why ? { why } : {})); notes++; }
+          } else if (c.type === 'noteread' && typeof c.note === 'string') { ok = true;
+            // Dismissed on the phone: it goes from the Mac too, so neither device shows what the other has dealt with.
+            const was = cosNotes.length; cosNotes = cosNotes.filter(y => y.id !== c.note);
+            if (cosNotes.length !== was) { rnoteSave(); try { dockRender(); cosBotSoon(); } catch (er) { /* drawn next time */ } }
           } else if (c.type === 'done') {
             const n = nodeOf(c.item); if (n) ok = true; if (n && n.type === 'link' && !n.done) { toggleDone(n.id); dones++; }
           } else if (c.type === 'file' && p && /^https:\/\/claude\.ai\//.test(c.url || '') && isCompanyFolder(c.folder) && profileOf(c.folder) === p) { ok = true;
