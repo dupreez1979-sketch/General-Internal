@@ -170,17 +170,50 @@
   // quick questions, the answers, and underneath what needs you and where the team is up to. The microphone opens
   // Drive, already listening. A typed question is answered the same four ways a spoken one is, on the screen.
   const home = { conv: [], draft: '', turns: [] };
+  // The same two layers as the Mac: the answer can end with "SUGGEST: ..." lines, which become the first
+  // replies, and a tally per profile of which replies he presses moves his usual ones to the front.
+  const REPS_USE = 'repsUse';
+  function sugTake(e) {
+    const t = String(e.a || ''); if (!/SUGGEST\s*:/i.test(t)) return;
+    const keep = [], sug = [];
+    for (const line of t.split('\n')) {
+      const m = /^\s*[-*\u2022]?\s*SUGGEST\s*:\s*(.+?)\s*$/i.exec(line);
+      if (m && m[1].length > 3 && m[1].length < 60) sug.push(m[1].replace(/^["\u201c]|["\u201d]$/g, '')); else keep.push(line);
+    }
+    e.a = keep.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (sug.length) e.sug = sug.slice(0, 3);
+  }
+  function repsBump(label) {
+    if (!label) return;
+    try {
+      const p = prof(), k = (p && p.id) || 'all', all = JSON.parse(localStorage.getItem(REPS_USE) || '{}'), mine = all[k] || (all[k] = {});
+      mine[label] = (mine[label] || 0) + 1;
+      const keys = Object.keys(mine);
+      if (keys.length > 40) { keys.sort((a, b) => mine[a] - mine[b]); for (const d of keys.slice(0, keys.length - 40)) delete mine[d]; }
+      localStorage.setItem(REPS_USE, JSON.stringify(all));
+    } catch (e) { /* the replies still work, they just will not learn */ }
+  }
+  function repsRank(out) {
+    let mine = {};
+    try { const p = prof(); mine = (JSON.parse(localStorage.getItem(REPS_USE) || '{}')[(p && p.id) || 'all']) || {}; } catch (e) { mine = {}; }
+    const loud = out.map((r, i) => ({ r, i })).filter(x => !x.r.quiet);
+    loud.sort((a, b) => ((mine[b.r.label] || 0) - (mine[a.r.label] || 0)) || (a.i - b.i));
+    const spots = out.map((r, i) => i).filter(i => !out[i].quiet);
+    const next = out.slice();
+    spots.forEach((spot, k) => { next[spot] = loud[k].r; });
+    return next;
+  }
   function homeAsk(text) {
     const said = String(text || '').trim(); if (!said) return;
     const t = team(), chief = chiefOf(); if (!t || !chief) return;
     const low = said.toLowerCase(), named = staffNamed(said), target = named && !named.chief ? named : chief;
     const e = { q: said, a: '', src: '', busy: true, target }; home.conv.push(e); if (home.conv.length > 8) home.conv.shift(); home.draft = '';
-    const done = (text2, src) => { e.a = text2; e.src = src; e.busy = false; render(); const sc = app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; };
+    const done = (text2, src) => { e.a = text2; e.src = src; e.busy = false; try { sugTake(e); } catch (err) { /* the answer still shows */ } render(); const sc = app.querySelector('.scroll'); if (sc) sc.scrollTop = 0; };
     const cannot = () => { e.keep = true; done(`I cannot answer that from the phone. It needs ${target.chief ? 'a proper look in Claude' : 'the ' + target.name + '’s project in Claude'}.`, 'none'); };
     const viaApi = () => {
       if (!apiOn()) return cannot();
       const id = 'home' + newId(), p = prof(); e.src = 'api'; render();
-      const system = `You are ${target.chief ? 'the Chief of Staff' : 'the ' + target.name}${p ? ' at ' + p.name : ''}, answering him on his phone, where he is reading between other things.\n\nSound like someone who works with him. Short connected sentences, not notes. Lead with the answer, then at most two more things he would want. A list only when you are genuinely naming three or more separate items, each under ten words, on its own line starting with "- ". Never a paragraph. About forty words, sixty at the most.\n\nLike this: \u201cNothing before eleven. Then the board pack review at two, which is the one to read for.\u201d\nNot like this: \u201cYou have no meetings scheduled prior to 11:00 am. Following this, the board pack review is scheduled for 2:00 pm and requires preparation.\u201d\n\nNo headings, no links. Australian English. Never say something was sent or booked: emails and invitations are only ever drafts for him to check.\n\nQuestions asking for your advice, priorities or a plan are always answered, from the notes: never refuse those. You know only the team notes below and what has been said in this conversation. Only when he asks for a specific fact you have not been given, such as what an email, a file, a calendar entry or a project holds, reply with exactly the one word LOOKUP and nothing else. Never guess a fact.\n\nAfter your answer, only when there is one clear next step for a named member of staff, add a final line in exactly this form:\nDO: action | the staff member's name exactly as given | the action in a few words | the background they need in one sentence\n\nWhere the team is up to right now:\n${snapshot()}`;
+      const system = `You are ${target.chief ? 'the Chief of Staff' : 'the ' + target.name}${p ? ' at ' + p.name : ''}, answering him on his phone, where he is reading between other things.\n\nSound like someone who works with him. Short connected sentences, not notes. Lead with the answer, then at most two more things he would want. A list only when you are genuinely naming three or more separate items, each under ten words, on its own line starting with "- ". Never a paragraph. About forty words, sixty at the most.\n\nLike this: \u201cNothing before eleven. Then the board pack review at two, which is the one to read for.\u201d\nNot like this: \u201cYou have no meetings scheduled prior to 11:00 am. Following this, the board pack review is scheduled for 2:00 pm and requires preparation.\u201d\n\nNo headings, no links. Australian English. Never say something was sent or booked: emails and invitations are only ever drafts for him to check.\n\nQuestions asking for your advice, priorities or a plan are always answered, from the notes: never refuse those. You know only the team notes below and what has been said in this conversation. Only when he asks for a specific fact you have not been given, such as what an email, a file, a calendar entry or a project holds, reply with exactly the one word LOOKUP and nothing else. Never guess a fact.\n\nAfter your answer, only when there is one clear next step for a named member of staff, add a final line in exactly this form:\nDO: action | the staff member's name exactly as given | the action in a few words | the background they need in one sentence\n\nLast, always add one to three lines in this form. They become the buttons under your answer, so write the question he would actually press, in his words, under six words each, and never repeat one he just asked:\nSUGGEST: the question in a few words\n\nWhere the team is up to right now:\n${snapshot()}`;
       const timer = setTimeout(() => { if (waits[id]) { delete waits[id]; e.keep = true; done('That took too long to answer. Try again, or put it on a list for later.', 'none'); } }, mailOn() ? 45000 : 20000);
       waits[id] = a => { clearTimeout(timer); delete waits[id]; if (a && (a.in || a.out)) useAdd(a.in, a.out); if (a && a.status === 401) fast.keyBad = true;
         if (a && a.error) { e.keep = true; return done(`The fast model could not answer just now (${String(a.error).slice(0, 80)}). Try again, or put it on a list for later.`, 'none'); }
@@ -320,22 +353,23 @@
       add('What would you do?', () => noteGo(note, (t.nodes || []).find(z => z.name === note.from)));
       add('Nothing needed', () => noteDrop(note), true);
       ask('What is on today?', 'What is on today, and is there anything I should prepare for?');
-      return out.slice(0, 3);
+      return repsRank(out).slice(0, 3);
     }
     if (home.conv.length) {
       const last = home.conv[home.conv.length - 1];
       if (last && !last.busy) {
+        for (const q of (last.sug || [])) ask(q, q);
         ask('Who should pick this up?', 'Who on the team should pick this up, and what should they do?');
         ask('What else needs me?', 'What else needs me today?');
         add('Clear these answers', () => { home.conv = []; home.turns = []; render(); }, true);
       }
-      return out.slice(0, 3);
+      return repsRank(out).slice(0, 3);
     }
     const adv = advice(t);
     if (adv.length) ask(`More on “${String(adv[0].title).split(/\s+/).slice(0, 4).join(' ')}”`, `Tell me more about this and what you would do: ${adv[0].title}`);
     if (mailOn()) ask('What is on today?', 'What is on today, and is there anything I should prepare for?');
     ask('What was I doing?', 'What was I working on most recently across the team? Name the last few and who each is with.', true);
-    return out.slice(0, 3);
+    return repsRank(out).slice(0, 3);
   }
   const advice = t => (t && t.advice && new Date(t.advice.at).toDateString() === new Date().toDateString() ? (t.advice.items || []) : []);
   const notesLeft = t => { let gone = []; try { gone = JSON.parse(ls.get('notesGone') || '[]'); } catch (e) { gone = []; } return ((t && t.notes) || []).filter(x => !gone.includes(x.id)).sort((a, b) => (a.at || 0) - (b.at || 0)); };
@@ -389,7 +423,7 @@
 
     // what he would say next
     const reps = el('div', 'reps');
-    for (const r of homeReplies(t)) { const b = el('button', r.quiet ? 'q' : '', r.label); b.onclick = r.run; reps.append(b); }
+    for (const r of homeReplies(t)) { const b = el('button', r.quiet ? 'q' : '', r.label); b.onclick = () => { repsBump(r.label); r.run(); }; reps.append(b); }
 
     // and the box, at the bottom
     const bar = el('div', 'hask');
