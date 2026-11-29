@@ -63,17 +63,17 @@ jobs:
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail          # a failed build must fail this step (the output is trimmed through tail)
-          # The archive is signed for the App Store, so say so. Without this, Xcode falls back to its default
-          # "Apple Development" and asks Apple for a NEW development certificate on every run, because each
-          # runner is a fresh Mac with an empty keychain. Apple caps how many an account may hold, and once
-          # the cap is reached no certificate can be made and no profile matches, which is what stopped
-          # 0.4.32. Distribution is what a TestFlight build needs anyway.
+          # With automatic signing, Xcode signs the archive for development and only re-signs for
+          # distribution on export. Each runner is a fresh Mac with an empty keychain, so every run asks
+          # Apple for a new development certificate. Apple caps how many an account may hold, and when the
+          # cap is reached nothing can be signed. That is not fixable here: naming the identity by hand is
+          # refused as a conflict with automatic signing. The cure is to revoke unused certificates at
+          # developer.apple.com, or to move to manual signing with a certificate kept in GitHub Secrets.
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8 -authenticationKeyID $KEY_ID -authenticationKeyIssuerID $ISSUER"
           xcodebuild -project ClaudeNavigatorPhone.xcodeproj -scheme ClaudeNavigatorPhone \
             -sdk iphoneos -destination 'generic/platform=iOS' -configuration Release \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM=484VNWY9P3 CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
             $AUTH archive | tail -40
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/out" $AUTH | tail -40
