@@ -364,14 +364,8 @@
   .bot-btn .av, .bot-head .av { font-weight: var(--fw-bold); font-size: var(--fs-body); letter-spacing: .02em; }
   .bot-btn .badge { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; border-radius: var(--r-card); background: var(--attention); color: #000; font-size: var(--fs-label); font-weight: var(--fw-bold); display: grid; place-items: center; padding: 0 var(--sp-1); box-shadow: 0 0 0 2px var(--win); }
   .bot-btn.quiet { opacity: .75; }
-  .bot-tips { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1h); max-width: 340px; }
-  .bot-tip { background: var(--win); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--e-float); padding: var(--sp-2) var(--sp-2h) var(--sp-2) var(--sp-3); font-size: var(--fs-body); display: grid; gap: var(--sp-1h); max-width: 340px; animation: botIn .18s ease; }
-  .bot-tip .tx { line-height: 1.35; }
-  .bot-tip .row { display: flex; gap: var(--sp-1h); align-items: center; }
-  .bot-tip .row .sp { flex: 1; }
-  .bot-tip button, .bot-item button { font: inherit; font-size: var(--fs-caption); border: 0; border-radius: var(--r-control); padding: var(--sp-1) var(--sp-2); background: var(--field); color: var(--text); cursor: pointer; }
-  .bot-tip button.go, .bot-item button.go { background: var(--accent); color: var(--accent-text, #fff); }
-  .bot-tip button.x { background: none; color: var(--muted); padding: var(--sp-h) var(--sp-1); }
+  .bot-item button { font: inherit; font-size: var(--fs-caption); border: 0; border-radius: var(--r-control); padding: var(--sp-1) var(--sp-2); background: var(--field); color: var(--text); cursor: pointer; }
+  .bot-item button.go { background: var(--accent); color: var(--accent-text, #fff); }
   @keyframes botIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .bot-panel { width: min(var(--bot-w, 400px), calc(100vw - 60px)); height: min(var(--bot-h, 600px), calc(100vh - 110px)); background: var(--win); border: 1px solid var(--line); border-radius: var(--r-sheet); box-shadow: var(--e-sheet); display: flex; flex-direction: column; overflow: hidden; position: relative; }
   .bot-size { position: absolute; left: 0; top: 0; width: 18px; height: 18px; cursor: nwse-resize; z-index: 6; } .bot-size::before { content: ''; position: absolute; left: 5px; top: 5px; width: 7px; height: 7px; border-left: 2px solid var(--muted); border-top: 2px solid var(--muted); border-radius: 3px 0 0 0; opacity: .55; } .bot-size:hover::before { opacity: 1; }
@@ -386,7 +380,7 @@
   body.bot-dock #cosBot, body.bot-over #cosBot { top: 0; bottom: 0; right: 0; width: var(--bot-dock, 400px); align-items: stretch; gap: 0; z-index: var(--z-inspector); }
   body.bot-dock #cosBot .bot-panel, body.bot-over #cosBot .bot-panel { width: 100%; height: 100%; border-radius: 0; border: 0; border-left: 1px solid var(--line); box-shadow: none; }
   body.bot-over #cosBot { z-index: 68; } body.bot-over #cosBot .bot-panel { box-shadow: -14px 0 40px rgba(0,0,0,.22); }
-  body.bot-dock #cosBot .bot-btn, body.bot-dock #cosBot .bot-tips, body.bot-over #cosBot .bot-btn, body.bot-over #cosBot .bot-tips { display: none; }
+  body.bot-dock #cosBot .bot-btn, body.bot-over #cosBot .bot-btn { display: none; }
   body.bot-dock .bot-size, body.bot-over .bot-size { top: 0; bottom: 0; left: -3px; width: 8px; height: auto; cursor: ew-resize; } body.bot-dock .bot-size::before, body.bot-over .bot-size::before { display: none; }
   body.bot-dock .bot-size:hover, body.bot-over .bot-size:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
   #botScrim { position: fixed; inset: 0; background: var(--scrim); z-index: 67; } #botScrim[hidden] { display: none; }
@@ -515,7 +509,6 @@
   .cos-cvwrap { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
   .cos-zoom { position: absolute; left: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 1px; padding: var(--sp-h); border-radius: var(--r-card); background: var(--win); border: 1px solid var(--line); box-shadow: var(--e-raise); }
   .cos-zoom .tb { height: 26px; min-width: 28px; padding: 0 var(--sp-2); }   /* kept laid out, so the chat never reloads */
-  #cosBot.open .bot-tips { display: none; }
   .bot-head { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
   .bot-head .av { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-text, #fff); display: grid; place-items: center; font-size: var(--fs-label); }
   .bot-head b { font-size: var(--fs-body); }
@@ -2461,7 +2454,6 @@
 
 <div id="menu" role="menu"></div>
 <div id="cosBot" hidden>
-  <div class="bot-tips"></div>
   <div class="bot-panel"><div class="bot-size" title="Drag to resize"></div>
     <div class="bot-head"><span class="av">CS</span><b>Chief of Staff</b><span class="sp"></span><button class="tb" data-a="more" title="More"></button><button class="tb" data-a="min" title="Tuck away (the button stays)"></button></div>
     <div class="bot-ctx" hidden></div>
@@ -11865,7 +11857,7 @@ body { width: max-content !important; min-width: 0 !important; }
         calReminded.add(k);
         if (now - at > 5 * 60e3 && i.g.remind > 5) continue;         // the app was opened well after the reminder was due
         const left = Math.max(0, Math.round((i.start - now) / 60e3));
-        try { const n = new Notification(i.ev.title || 'Meeting', { body: `${left ? `In ${left} ${left === 1 ? 'minute' : 'minutes'}` : 'Starting now'} · ${calFmtTime(i.start)}${i.ev.location ? '\n' + i.ev.location : ''}` }); n.onclick = () => { window.focus(); calUi.date = calDayStart(new Date(i.start)); setApp('cal'); }; } catch (e) { /* notifications are off */ }
+        notify('meeting', `${i.ev.id || i.ev.title}|${i.start}`, i.ev.title || 'Meeting', `${left ? `In ${left} ${left === 1 ? 'minute' : 'minutes'}` : 'Starting now'} · ${calFmtTime(i.start)}${i.ev.location ? '\n' + i.ev.location : ''}`, () => { calUi.date = calDayStart(new Date(i.start)); setApp('cal'); });
       }
     } catch (e) { /* offline: try again next minute */ }
   }
@@ -13597,7 +13589,7 @@ body { width: max-content !important; min-width: 0 !important; }
         if (arrived) {
           const top = await mailApi(a.id, { path: '/me/mailFolders/inbox/messages?$top=1&$orderby=receivedDateTime desc&$select=subject,from,bodyPreview' });
           const m = top.ok && (top.data.value || [])[0];
-          if (m && !SOLO && !(document.hasFocus() && currentApp === 'mail')) { try { const n = new Notification(mailWho(m.from) || a.email, { body: `${m.subject || '(No subject)'}\n${(m.bodyPreview || '').slice(0, 90)}`, silent: false }); n.onclick = () => { window.focus(); setApp('mail'); }; } catch (e) { /* notifications are off */ } }
+          if (m && !(document.hasFocus() && currentApp === 'mail')) notify('mail', m.id, mailWho(m.from) || a.email, `${m.subject || '(No subject)'}\n${(m.bodyPreview || '').slice(0, 90)}`, () => setApp('mail'));
         }
         if (mailOn()) {
           const f = (mailUi.folders[a.id] || {}).list; const inbox = f && f.find(x => x.id === r.data.id);
@@ -17997,7 +17989,7 @@ body { width: max-content !important; min-width: 0 !important; }
   const BOT_STORE = 'claudeNavigator.cosBot';
   const bot = Object.assign({ open: false, openBy: {}, tab: 'tips', quiet: false, dismissed: [] }, (() => { try { return JSON.parse(ls.get(BOT_STORE) || '{}'); } catch (e) { return {}; } })());
   const saveBot = () => { try { if (currentApp) (bot.openBy = bot.openBy || {})[currentApp] = !!bot.open; } catch (e) { /* starting up */ } return (ls.set(BOT_STORE, JSON.stringify({ open: bot.open, openBy: bot.openBy || {}, tab: bot.tab, quiet: bot.quiet, dismissed: bot.dismissed.slice(-300) }))); };
-  let botTimer = null, botShown = new Set(), botTipTimer = null, botView = null, botViewReady = false, botPending = null, botList = [];
+  let botTimer = null, botShown = new Set(), botView = null, botViewReady = false, botPending = null, botList = [];
   function cosBotSoon() { clearTimeout(botTimer); botTimer = setTimeout(() => { try { cosBotRender(); } catch (e) { console.error('Chief of Staff helper', e); } }, 350); cosNotesSoon(); }
   // Words that say what something is about (for "this looks like that").
   const BOT_STOP = new Set('the and for with from this that into your our you are was were has have had not but all any can new draft copy untitled chat doc docs final version update notes about page claude more one two via its also only than then them they what when where which who will would should could just make made using use'.split(' '));
@@ -18619,6 +18611,10 @@ body { width: max-content !important; min-width: 0 !important; }
     const leave = run => () => { d.close(); setTimeout(run, 60); };          // (what opens elsewhere closes Settings first)
     const PAGES = {
       general: row => {
+        { const nOff = !notifyOn(), mOn = notifyMailOn();
+          row('Notifications', nOff ? 'Off. Nothing reaches you outside the app.' : `On for a meeting about to start and a routine that wants you${mOn ? ', and for new email' : '. New email stays in the app'}.`,
+            [nOff ? 'Turn On' : 'Turn Off', () => { ls.set(NOTIFY_OFF, nOff ? '0' : '1'); show(); }],
+            ...(nOff ? [] : [[mOn ? 'Not for Email' : 'Also for Email', () => { ls.set(NOTIFY_MAIL, mOn ? '0' : '1'); show(); }]])); }
         const off = ls.get('claudeNavigator.sounds') === 'off';
         row('Sounds', off ? 'Off.' : 'On when it listens, answers or makes something.', [off ? 'Turn On' : 'Turn Off', () => { ls.set('claudeNavigator.sounds', off ? 'on' : 'off'); show(); }]);
         if (isApp) row('Claude\u2019s Own Sidebar', hideClaudeSidebar() ? 'Hidden.' : 'Showing.', [hideClaudeSidebar() ? 'Show It' : 'Hide It', () => { setHideClaudeSidebar(!hideClaudeSidebar()); show(); }]);
@@ -19190,10 +19186,8 @@ body { width: max-content !important; min-width: 0 !important; }
   // The Mac's own notification, worded so a routine never reads like an email.
   function rnoteTell(n) {
     try {
-      if (!('Notification' in window)) return;
       const who = n.from || 'A routine';
-      const t = new Notification(`${who}: ${n.routine || 'a routine'}`, { body: String(n.heading || '').slice(0, 180), silent: false });
-      t.onclick = () => { try { window.navigatorApp.appFocus && window.navigatorApp.appFocus(); } catch (e) { /* already here */ } rnoteOpen(n.id); };
+      notify('routine', n.id, `${who}: ${n.routine || 'a routine'}`, n.heading, () => rnoteOpen(n.id));
     } catch (e) { /* the panel still has it */ }
   }
   function rnoteOpen(id) {
@@ -19844,7 +19838,7 @@ body { width: max-content !important; min-width: 0 !important; }
       const key = granWeek(Date.now()) + '|' + (granReviewS().later || 0); if (granAsked === key) return; granAsked = key;
       const n = granOpenCount(activeProfile());
       chime('ready'); try { cosBotSoon(); } catch (e) { /* not showing */ }
-      try { const note = new Notification('Weekly review: actions from your meetings', { body: n ? `${n} action${n === 1 ? '' : 's'} from this week\u2019s meetings to give out or dismiss.` : 'Go through this week\u2019s meetings and give out what needs doing.', silent: true }); note.onclick = () => { try { window.focus(); } catch (e) { /* in front already */ } granReviewOpen(); }; } catch (e) { /* notifications are off: the Chief of Staff still shows it */ }
+      try { /* The weekly review waits for you in the panel under Weekly review. It is not worth leaving the app for. */ } catch (e) { /* notifications are off: the Chief of Staff still shows it */ }
     } catch (e) { /* asked next time */ }
   }
   setInterval(granReviewTick, 5 * 60e3); setTimeout(granReviewTick, 45000);
@@ -20114,16 +20108,8 @@ body { width: max-content !important; min-width: 0 !important; }
     botToolPaint();
     el.querySelector('[data-a="more"]').innerHTML = UI.more;
     el.querySelector('[data-a="min"]').innerHTML = FICON.hide;
-    // New suggestions pop up briefly beside the button (not while the panel is open, or when Quiet).
-    const tips = el.querySelector('.bot-tips');
-    tips.replaceChildren();
-    // (Suggestions no longer pop up over your work. They wait in the Chief of Staff column under Tidy Up, and the CS
-    // button carries a dot when there is something there.)
-    const fresh = [];
-    fresh.forEach(x => botShown.add(x.key));
-    for (const sg of fresh) tips.appendChild(botCard(sg, 'bot-tip'));
-    clearTimeout(botTipTimer);
-    if (fresh.length) botTipTimer = setTimeout(() => tips.replaceChildren(), 15000);
+    // Nothing pops up over your work. Everything the Chief of Staff notices waits in the panel, where it is
+    // one list you choose to look at, with the button carrying a dot when there is something there.
     if (!bot.open) return;
     const listening = botListening(), ctx = botCtx();
     el.classList.toggle('listening', listening);
@@ -20177,15 +20163,6 @@ body { width: max-content !important; min-width: 0 !important; }
     c.className = cls;
     const dismiss = () => { bot.dismissed.push(sg.key, ...(sg.keys || [])); saveBot(); botLearn(sg, 'dismiss'); c.remove(); cosBotRender(); };
     const act = a => { const b = document.createElement('button'); b.textContent = a.label; b.className = a.go ? 'go' : 'ln'; if (a.title) b.title = a.title; b.addEventListener('click', () => { if (cls === 'bot-tip') c.remove(); botLearn(sg, 'accept'); a.run(); }); return b; };
-    if (cls === 'bot-tip') {          // the small pop-up keeps its sentence
-      const tx = document.createElement('div'); tx.className = 'tx'; tx.textContent = sg.text; c.appendChild(tx);
-      const row = document.createElement('div'); row.className = 'row';
-      for (const a of sg.actions.slice(0, 2)) row.appendChild(act(a));
-      row.appendChild(Object.assign(document.createElement('span'), { className: 'sp' }));
-      const x = document.createElement('button'); x.className = 'x'; x.textContent = '\u00d7'; x.title = 'Dismiss this suggestion'; x.addEventListener('click', dismiss); row.appendChild(x);
-      c.appendChild(row);
-      return c;
-    }
     const top = document.createElement('div'); top.className = 'top';
     top.appendChild(Object.assign(document.createElement('span'), { className: 'k', textContent: sg.kind }));
     top.appendChild(Object.assign(document.createElement('b'), { className: 'ti', textContent: sg.title || sg.text, title: sg.text || '' }));
@@ -22182,6 +22159,25 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
   // Something is under way: name it, and show how far along it is when that is known. Call it again to move
   // the bar, and with done() or nothing at all to take it away. Never a toast: a toast is for what has happened.
   let progHide = null;
+  // A notification leaves the app and finds you in another one, so it is for what cannot wait: a meeting
+  // about to start, and a routine that wants an answer. New mail is not one of those by default. Nothing is
+  // ever shown twice for the same thing, and nothing is shown while you are looking at the very place it
+  // would take you. One switch, under Settings, turns the lot off.
+  const NOTIFY_OFF = 'claudeNavigator.notifyOff', NOTIFY_MAIL = 'claudeNavigator.notifyMail';
+  const notifyOn = () => ls.get(NOTIFY_OFF) !== '1';
+  const notifyMailOn = () => ls.get(NOTIFY_MAIL) === '1';           // off unless you ask for it
+  const notifySaid = new Set();
+  function notify(kind, key, title, body, onClick) {
+    try {
+      if (!notifyOn() || SOLO || !('Notification' in window)) return null;
+      if (kind === 'mail' && !notifyMailOn()) return null;
+      const k = `${kind}:${key}`; if (notifySaid.has(k)) return null;
+      notifySaid.add(k); if (notifySaid.size > 400) for (const x of [...notifySaid].slice(0, 200)) notifySaid.delete(x);
+      const n = new Notification(title, { body: String(body || '').slice(0, 200), silent: false });
+      if (onClick) n.onclick = () => { try { window.navigatorApp.appFocus && window.navigatorApp.appFocus(); } catch (e) { /* already here */ } onClick(); };
+      return n;
+    } catch (e) { return null; }
+  }
   function progress(what, pct) {
     const el = $('prog'); if (!el) return;
     clearTimeout(progHide);
