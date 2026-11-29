@@ -92,7 +92,25 @@
   .row small { color:var(--muted); font-size:12.5px; white-space:nowrap; flex:none; }
   .pill { display:inline-block; font-size:12px; font-weight:650; border-radius:999px; padding:2px 9px; background:color-mix(in srgb, var(--warn) 16%, transparent); color:var(--warn); }
   .pill.ok { background:color-mix(in srgb, var(--ok) 16%, transparent); color:var(--ok); }
-  .hask { flex:none; display:flex; align-items:center; gap:10px; padding:6px 12px 10px; }
+  .strip { flex:none; display:grid; gap:5px; padding:8px 12px; background:color-mix(in srgb, var(--warn) 13%, var(--win)); border-bottom:1px solid var(--line); }
+  .strip[hidden] { display:none; }
+  .strip .sh { display:flex; align-items:center; font-size:11px; text-transform:uppercase; letter-spacing:.07em; font-weight:700; color:var(--warn); }
+  .strip .sh button { margin-left:auto; font:inherit; font-size:11px; letter-spacing:.03em; text-transform:none; border:0; background:none; color:var(--warn); padding:7px 0 7px 8px; }
+  .strip .sr { display:flex; align-items:center; gap:7px; font-size:14px; }
+  .strip .sr .t { flex:1; min-width:0; }
+  .strip .sr .x { flex:none; font:inherit; font-size:15px; border:0; background:none; color:var(--muted); min-width:44px; min-height:44px; margin:-11px 0; }
+  .reps { flex:none; display:flex; gap:7px; overflow-x:auto; padding:0 12px 8px; scrollbar-width:none; } .reps::-webkit-scrollbar { display:none; }
+  .reps:empty { display:none; }
+  .reps button { flex:none; font:inherit; font-size:14px; border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background:var(--win);
+    color:var(--accent); border-radius:999px; padding:9px 14px; white-space:nowrap; }
+  .reps button.q { color:var(--muted); border-color:var(--line); }
+  .scroll.chat { display:flex; flex-direction:column; justify-content:flex-end; min-height:0; }
+  .bnote { align-self:flex-start; max-width:96%; margin:0 4px 6px; border-left:3px solid var(--who, var(--accent)); border-radius:4px 16px 16px 4px;
+    background:color-mix(in srgb, var(--who, var(--accent)) 9%, var(--win)); padding:10px 12px; }
+  .bnote .who { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.07em; font-weight:700; color:var(--who, var(--accent)); margin-bottom:2px; }
+  .bnote b { display:block; font-size:15px; font-weight:600; line-height:1.35; }
+  .bnote .wh { display:block; margin-top:4px; white-space:pre-wrap; color:var(--muted); }
+  .hask { flex:none; display:flex; align-items:center; gap:10px; padding:8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); border-top:1px solid var(--line); }
   .hmic { flex:none; width:52px; height:52px; border-radius:50%; border:0; background:var(--accent); color:#fff; display:grid; place-items:center; box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); } .hmic svg { width:22px; height:22px; }
   .hin { flex:1; min-width:0; font:inherit; font-size:16px; padding:13px 16px; border-radius:999px; border:1.5px solid color-mix(in srgb, var(--ink) 16%, transparent); background:var(--win); color:var(--ink); -webkit-text-fill-color:var(--ink); caret-color:var(--accent); outline:none; } .hin::placeholder { color:var(--muted); -webkit-text-fill-color:var(--muted); } .hin:focus { border-color:var(--accent); }
   .hq { margin:10px 4px 6px auto; max-width:86%; width:fit-content; background:var(--accent); color:#fff; border-radius:16px 16px 4px 16px; padding:9px 13px; font-size:15px; }
@@ -339,13 +357,6 @@
     if (open) setTimeout(() => { try { noteGoById(open, (a && a.openTitle) || '', (a && a.openBody) || ''); } catch (e) { /* the card is still on the home screen */ } }, 300);
   };
   setTimeout(() => { send({ do: 'pushState' }); if (!ls.get('pushAsked')) { ls.set('pushAsked', 'asking'); send({ do: 'pushAsk' }); } }, 2500);
-  function agendaPaint(s) {
-    if (!mailOn()) return; agendaLoad(false);
-    ['Today', 'Tomorrow'].forEach((label, k) => { const list = agenda.days[k] || []; if (!list.length && (k === 1 || !agenda.at)) return;
-      s.append(el('div', 'sec', label));
-      if (!list.length) return s.append(el('div', 'hnone', agenda.err ? 'Your calendar could not be read just now.' : 'Nothing in your calendar today.'));
-      for (const x of list.slice(0, 8)) { const r = el('button', 'row'), nm = el('div', 'nm', x.title); nm.append(el('span', '', [x.time, x.place].filter(Boolean).join(' \u00b7 '))); r.append(nm); r.append(el('small', '', 'Prep')); r.onclick = () => homeAsk(`Help me prepare for \u201c${x.title}\u201d (${label.toLowerCase()}, ${x.time}). What do I need to know, and is there a recent email about it?`); s.append(r); } });
-  }
   // "Where you left off": the last five pieces of staff work you opened, newest first. The same section,
   // in the same order, as the top of the Chief of Staff panel on the Mac.
   function latelyRows() {
@@ -362,39 +373,8 @@
     rows.sort((a, b) => b.at - a.at);
     return rows.slice(0, 5);
   }
-  function latelyPaint(s) {
-    const rows = latelyRows(); if (!rows.length) return;
-    s.append(el('div', 'sec', 'Where you left off'));
-    for (const r of rows) {
-      const b = el('button', 'row'), av = el('span', 'av sm', initials(r.n.name));
-      if (r.n.color) av.style.background = r.n.color;
-      const nm = el('div', 'nm', r.x.name);
-      nm.append(el('span', '', `${r.n.name} \u00b7 ${r.opened ? ago(r.at) : 'added ' + ago(r.at)}`));
-      b.append(av, nm, el('small', '', 'Open'));
-      b.onclick = () => { ui.asked = null; chat(r.x.url, r.x.name); };
-      s.append(b);
-    }
-  }
   // What a routine has told you. The Mac sends these across with the team; opening one shows what it said and
   // offers to carry on in Claude, which is where the staff member is.
-  function notesPaint(s) {
-    let gone = []; try { gone = JSON.parse(ls.get('notesGone') || '[]'); } catch (e) { gone = []; }
-    const t = team(), list = ((t && t.notes) || []).filter(x => !gone.includes(x.id));
-    if (!list.length) return;
-    s.append(el('div', 'sec', 'From your routines'));
-    for (const n of list.slice().reverse()) {
-      const b = el('div', 'row rnote'), st = (t.nodes || []).find(z => z.name === n.from);
-      const av = el('span', 'av sm', initials(n.from || 'R')); if (st && st.color) av.style.background = st.color;
-      const nm = el('div', 'nm', n.heading);
-      nm.append(el('span', '', [n.from, n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? ago(n.at) : ''].filter(Boolean).join(' \u00b7 ')));
-      const go = el('button', 'rgo', 'Open'); go.onclick = e => { e.stopPropagation(); noteGo(n, st); };
-      const off = el('button', 'roff', 'Dismiss'); off.onclick = e => { e.stopPropagation(); noteDrop(n); };
-      const btns = el('span', 'rbtns'); btns.append(go, off);
-      b.append(av, nm, btns);
-      nm.onclick = () => noteGo(n, st);
-      s.append(b);
-    }
-  }
   // Opening a note puts what the routine said at the top of the conversation and asks the staff member about
   // it, the same as the Mac. Dismissing it clears it here and on the Mac.
   function noteGo(n, st) {
@@ -437,26 +417,86 @@
     ui.note = n.id; ui.noteView = [back, who, body, go];
     render();
   }
+  // The home screen is a conversation, the same as the panel on his Mac: a strip for what needs him, what
+  // anyone has said, what he would say next, and the box at the bottom. It used to be a row of chips, a
+  // conversation stacked newest first, and four lists underneath.
+  const NEEDS_OFF = 'needsOff';
+  const needsOff = () => { try { return JSON.parse(ls.get(NEEDS_OFF) || '{}') || {}; } catch (e) { return {}; } };
+  const needsHush = keys => { const o = needsOff(), d = new Date().toDateString(); for (const k of keys) o[k] = d; ls.set(NEEDS_OFF, JSON.stringify(o)); render(); };
+  function needsStrip(t) {
+    const off = needsOff(), today = new Date().toDateString();
+    const list = ((t && t.today) || []).filter(c => off[c.text] !== today);
+    const w = el('div', 'strip');
+    if (!list.length) { w.hidden = true; return w; }
+    const h = el('div', 'sh'); h.append(el('span', '', 'Needs you'));
+    if (list.length > 1) { const all = el('button', '', 'Dismiss all'); all.onclick = () => needsHush(list.map(c => c.text)); h.append(all); }
+    w.append(h);
+    for (const c of list) {
+      const r = el('div', 'sr');
+      r.append(el('span', 'pill', c.kind), el('span', 't', c.text));
+      const x = el('button', 'x', '✕'); x.title = 'Quiet this until tomorrow'; x.onclick = () => needsHush([c.text]);
+      r.append(x);
+      w.append(r);
+    }
+    return w;
+  }
+  // What he would say next. The app's own set, chosen by what just happened. Claude's own suggestions and the
+  // tally of which ones he presses come next.
+  function homeReplies(t) {
+    const out = [], add = (label, run, quiet) => out.push({ label, run, quiet });
+    const ask = (label, text, quiet) => add(label, () => homeAsk(text), quiet);
+    let note = null;
+    try { note = notesLeft(t)[0] || null; } catch (e) { note = null; }
+    if (note && !home.conv.length) {
+      add('What would you do?', () => noteGo(note, (t.nodes || []).find(z => z.name === note.from)));
+      add('Nothing needed', () => noteDrop(note), true);
+      ask('What is on today?', 'What is on today, and is there anything I should prepare for?');
+      return out.slice(0, 3);
+    }
+    if (home.conv.length) {
+      const last = home.conv[home.conv.length - 1];
+      if (last && !last.busy) {
+        ask('Who should pick this up?', 'Who on the team should pick this up, and what should they do?');
+        ask('What else needs me?', 'What else needs me today?');
+        add('Clear these answers', () => { home.conv = []; home.turns = []; render(); }, true);
+      }
+      return out.slice(0, 3);
+    }
+    const adv = advice(t);
+    if (adv.length) ask(`More on “${String(adv[0].title).split(/\s+/).slice(0, 4).join(' ')}”`, `Tell me more about this and what you would do: ${adv[0].title}`);
+    if (mailOn()) ask('What is on today?', 'What is on today, and is there anything I should prepare for?');
+    ask('What was I doing?', 'What was I working on most recently across the team? Name the last few and who each is with.', true);
+    return out.slice(0, 3);
+  }
+  const advice = t => (t && t.advice && new Date(t.advice.at).toDateString() === new Date().toDateString() ? (t.advice.items || []) : []);
+  const notesLeft = t => { let gone = []; try { gone = JSON.parse(ls.get('notesGone') || '[]'); } catch (e) { gone = []; } return ((t && t.notes) || []).filter(x => !gone.includes(x.id)).sort((a, b) => (a.at || 0) - (b.at || 0)); };
+  function noteBubble(n, t) {
+    const st = (t.nodes || []).find(z => z.name === n.from);
+    const d = el('div', 'bnote'); if (st && st.color) d.style.setProperty('--who', st.color);
+    d.append(el('span', 'who', [n.from || 'A routine', n.routine ? `“${n.routine}”` : '', n.at ? ago(n.at) : ''].filter(Boolean).join('  ·  ')));
+    d.append(el('b', '', n.heading || 'From a routine'));
+    if (n.what) d.append(Object.assign(el('span', 'wh'), { textContent: n.what }));
+    return d;
+  }
   function viewToday() {
-    const t = team(), s = el('div', 'scroll'), list = (t && t.today) || [], chief = t && t.nodes.find(x => x.chief);
-    const bar = el('div', 'hask');
-    const mic = el('button', 'hmic'); mic.innerHTML = icon.mic; mic.title = 'Talk to your Chief of Staff'; mic.onclick = () => { if (!team()) return; driveStart(); setTimeout(() => { if (drive.on && drive.state === 'idle') driveListen(8); }, 700); };
-    const inp = el('input', 'hin'); inp.type = 'text'; inp.placeholder = 'Ask, or tell me something…'; inp.value = home.draft || ''; inp.enterKeyHint = 'send'; inp.autocapitalize = 'sentences';
-    inp.oninput = () => { home.draft = inp.value; }; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const v = inp.value; inp.value = ''; inp.blur(); homeAsk(v); } };
-    bar.append(mic, inp);
-    const chips = el('div', 'chips');
-    const chip = (label, run) => { const b = el('button', 'chip', label); b.onclick = run; chips.append(b); };
-    if (mailOn()) { chip('Today', () => homeAsk('What is on today, and is there anything I should prepare for?')); chip('Tomorrow', () => homeAsk('What is on tomorrow, and is there anything I should prepare for?')); chip('This week', () => homeAsk('What does the rest of my week look like? Point out the busiest day and any clashes.')); }
-    else if (fast.hasKey) chip('Add email and calendar', () => { ui.settings = true; send({ do: 'fastState' }); render(); });
-    chip('Brief me', () => homeAsk('Brief me')); chip('Who is on what', () => homeAsk('Who is on what'));
-    if (granOn()) chip('Meetings', () => homeAsk('What was decided or agreed in my meetings this week?'));
-    chip('What should I focus on', () => homeAsk('What should I focus on today?'));
-    // what the Chief of Staff would put first today (judged on your Mac, which can see your calendar and email)
-    const adv = t && t.advice && new Date(t.advice.at).toDateString() === new Date().toDateString() ? (t.advice.items || []) : [];
-    if (adv.length && !home.conv.length) { s.append(el('div', 'sec', 'What I would do today'));
-      adv.forEach((i, n) => { const r = el('button', 'row'), nm = el('div', 'nm', `${n + 1}. ${i.title}`); if (i.why) nm.append(el('span', '', i.why)); r.append(nm); r.append(el('small', '', 'Help')); r.onclick = () => homeAsk(`Help me with this, which you put ${['first', 'second', 'third'][n]} for today: ${i.title}.${i.why ? ' (' + i.why + ')' : ''} What is the first step, and can a staff member take any of it?`); s.append(r); }); }
-    // the answers, newest first
-    for (const e of home.conv.slice().reverse()) {
+    const t = team(), s = el('div', 'scroll chat');
+
+    // what the Chief of Staff has said before he asked anything
+    const adv = advice(t);
+    if (adv.length) {
+      const a = el('div', 'ha');
+      a.append(el('b', '', adv.length === 1 ? 'One thing today.' : `${['', 'One', 'Two', 'Three'][adv.length] || adv.length} things today.`));
+      const ul = el('ul');
+      for (const i of adv) { const li = el('li'); li.append(el('b', '', i.title)); if (i.why) li.append(el('span', '', ' ' + i.why)); ul.append(li); }
+      a.append(ul); s.append(a);
+      s.append(Object.assign(el('div', 'hsrc'), { textContent: 'Worked out on your Mac, from your calendar, your email and the team' }));
+    }
+
+    // anything a routine has said
+    for (const n of notesLeft(t)) s.append(noteBubble(n, t));
+
+    // the conversation, oldest first, the way a chat reads
+    for (const e of home.conv) {
       s.append(el('div', 'hq', e.q));
       const a = el('div', 'ha' + (e.src === 'none' ? ' none' : ''));
       if (e.busy) a.append(el('span', 'hw', e.src === 'granola' ? 'Looking through your meetings…' : e.src === 'api' ? 'Thinking…' : 'Checking…'));
@@ -475,16 +515,23 @@
         s.append(foot);
       }
     }
-    if (home.conv.length) { const cl = el('button', 'hclear', 'Clear These Answers'); cl.onclick = () => { home.conv = []; home.turns = []; render(); }; s.append(cl); }
     lastDriveCards(s);
-    if (!home.conv.length) { notesPaint(s); latelyPaint(s); agendaPaint(s); }
-    s.append(el('div', 'sec', 'Needs you'));
-    for (const c of list) { const d = el('div', 'tcard'); d.append(el('span', 'pill', c.kind)); d.append(el('p', '', c.text)); s.append(d); }
-    if (!list.length) s.append(el('div', 'hnone', 'Nothing needs you right now.'));
-    // (no team list here: Team is its own tab, and this is the same list again)
     if (t && t.todayAt) s.append(el('div', 'asof', `As your Mac last saw it: ${when(t.todayAt)}, ${new Date(t.todayAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}`));
-    return [topBar(true), bar, chips, s, tabs()];
+
+    // what he would say next
+    const reps = el('div', 'reps');
+    for (const r of homeReplies(t)) { const b = el('button', r.quiet ? 'q' : '', r.label); b.onclick = r.run; reps.append(b); }
+
+    // and the box, at the bottom
+    const bar = el('div', 'hask');
+    const mic = el('button', 'hmic'); mic.innerHTML = icon.mic; mic.title = 'Talk to your Chief of Staff'; mic.onclick = () => { if (!team()) return; driveStart(); setTimeout(() => { if (drive.on && drive.state === 'idle') driveListen(8); }, 700); };
+    const inp = el('input', 'hin'); inp.type = 'text'; inp.placeholder = 'Ask, or tell me something…'; inp.value = home.draft || ''; inp.enterKeyHint = 'send'; inp.autocapitalize = 'sentences';
+    inp.oninput = () => { home.draft = inp.value; }; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const v = inp.value; inp.value = ''; inp.blur(); homeAsk(v); } };
+    bar.append(mic, inp);
+    setTimeout(() => { try { s.scrollTop = s.scrollHeight; } catch (e) { /* nothing to scroll */ } }, 0);
+    return [topBar(true), needsStrip(t), s, reps, bar, tabs()];
   }
+
   // Every open action across the team in one list, with a row of names to narrow it to one person or a department.
   function viewActions() {
     const t = team(), s = el('div', 'scroll'), all = [];

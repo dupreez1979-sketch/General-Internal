@@ -19804,7 +19804,7 @@ body { width: max-content !important; min-width: 0 !important; }
       ask(`More on \u201c${who}\u201d`, `Tell me more about this and what you would do: ${items[0].title}`);
     }
     ask('What is on today?', 'What is on today, and is there anything I should prepare for?');
-    ask('Who is on what?', 'Who on the team is on what at the moment, and what is waiting on me?', { quiet: true });
+    ask('What was I doing?', 'What was I working on most recently across the team? Name the last few and who each is with.', { quiet: true });
     return out.slice(0, 3);
   }
   // Notes he has opened in this sitting stay on screen: he is talking about them, so taking them away mid
