@@ -18262,7 +18262,7 @@ body { width: max-content !important; min-width: 0 !important; }
     const p = activeProfile(), t = cosTeam(p), out = [], now = Date.now();
     // A routine that has reported in comes first: it is the only thing here that went looking for you.
     try {
-      const rn = cosNotes.filter(x => !x.read).slice(-5).reverse();
+      const rn = cosNotes.filter(x => !x.read).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 5);
       if (rn.length) out.push({ h: 'From your routines', items: rn.map(x => {
         const st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === x.from);
         return { ic: 'routine', who: st ? { name: st.name, color: st.color || '' } : (x.from ? { name: x.from, color: '' } : null),
@@ -20122,7 +20122,7 @@ body { width: max-content !important; min-width: 0 !important; }
       try { botAdvicePaint(list); } catch (e) { /* the lists below still show */ }
       for (const s of brief) {
         list.appendChild(Object.assign(document.createElement('div'), { className: 'bh', textContent: s.h }));
-        for (const i of s.items) { const r = document.createElement('button'); r.type = 'button'; r.className = 'brow' + (i.ic === 'routine' ? ' from-routine' : ''); r.innerHTML = '<span class="ic"></span><span class="tx"><b></b><span></span></span><span class="go"></span>'; r.querySelector('.ic').className = 'ic ' + i.ic; r.querySelector('.ic').innerHTML = ico({ cal: 'cal', warn: 'warn', mail: 'mail', ok: 'check', note: 'pencil', team: 'people', meet: 'wave', routine: 'schedule' }[i.ic] || 'dotc');
+        for (const i of s.items) { const r = document.createElement('button'); r.type = 'button'; r.className = 'brow' + (i.ic === 'routine' ? ' from-routine' : ''); r.innerHTML = '<span class="ic"></span><span class="tx"><b></b><span></span></span><span class="go"></span>'; r.querySelector('.ic').className = 'ic ' + i.ic; r.querySelector('.ic').innerHTML = ico({ cal: 'cal', warn: 'warn', mail: 'mail', ok: 'check', note: 'pencil', team: 'people', meet: 'wave', routine: 'clock' }[i.ic] || 'dotc');
           if (i.who) { const av = r.querySelector('.ic'); av.className = 'ic who'; av.textContent = cosInitials({ name: i.who.name }); if (i.who.color) { av.style.background = i.who.color; av.style.color = '#fff'; } }
           r.title = i.title + (i.sub ? '\n' + i.sub : ''); r.querySelector('b').textContent = i.title; r.querySelector('.tx span').textContent = i.sub || ''; r.querySelector('.go').textContent = i.go || ''; r.addEventListener('click', i.run); list.appendChild(r); }
       }
