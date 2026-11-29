@@ -1802,6 +1802,11 @@
     padding: var(--sp-1) var(--sp-1h); border-radius: var(--r-pill); }
   .rnote-card .off:hover { background: var(--hover); color: var(--text); }
   .rnote-card .bd { cursor: pointer; }
+  #saveBar { position: fixed; left: 0; right: 0; top: 0; z-index: 400; display: grid; gap: 2px;
+    padding: var(--sp-2) var(--sp-4); background: var(--danger-soft); color: var(--danger-ink);
+    border-bottom: 2px solid var(--danger-ink); font-size: var(--fs-body); }
+  #saveBar b { font-weight: var(--fw-bold); font-size: var(--fs-headline); }
+  #saveBar span { opacity: .92; }
   .bot-ctx-x { margin-left: auto; border: 0; background: none; color: inherit; opacity: .55; cursor: pointer; padding: 0 var(--sp-h); display: grid; place-items: center; }
   .bot-ctx-x:hover { opacity: 1; }
   .cos-cal { padding: var(--sp-2h) var(--sp-3h) 0; display: grid; gap: var(--sp-2); }
@@ -2648,10 +2653,16 @@
   const ls = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) {
-      if (SOLO && !SOLO_SAVES(k)) return;
-      try { localStorage.setItem(k, v); }
-      catch (e) {
-        if (!ls.warned) { ls.warned = true; setTimeout(() => { try { toast('Could not save your latest changes: the app\u2019s storage is full. Back up your folders from the ... menu.'); } catch (err) { /* ignore */ } }, 0); }
+      if (SOLO && !SOLO_SAVES(k)) return true;
+      try {
+        localStorage.setItem(k, v);
+        if (ls.failing) { ls.failing = false; setTimeout(() => { try { saveFailing(false); } catch (err) { /* ignore */ } }, 0); }
+        return true;
+      } catch (e) {
+        // One toast was not enough: it could be missed, and then the app went on showing a tree it was no
+        // longer keeping, until everything since was lost on the next start.
+        if (!ls.failing) { ls.failing = true; setTimeout(() => { try { saveFailing(true); } catch (err) { /* ignore */ } }, 0); }
+        return false;
       }
     },
     del(k) { if (SOLO && !SOLO_SAVES(k)) return; try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
@@ -3238,6 +3249,20 @@
     on.addEventListener('click', () => { fsState.asked = true; enableFolderSync(); });
     later.addEventListener('click', async () => { fsState.asked = true; await window.navigatorApp.fsDisable(); renderMain(); });
     return b;
+  }
+  // Nothing else in the app would show this: it goes on looking exactly as it did. So it stays on screen,
+  // over everything, until a save succeeds.
+  let saveBarEl = null;
+  function saveFailing(on) {
+    if (on) {
+      if (saveBarEl) return;
+      saveBarEl = document.createElement('div');
+      saveBarEl.id = 'saveBar';
+      saveBarEl.innerHTML = '<b></b><span></span>';
+      saveBarEl.querySelector('b').textContent = 'Your changes are not being saved.';
+      saveBarEl.querySelector('span').textContent = 'The app\u2019s storage is full, so anything you do now is lost when it closes. Back up your folders from the ... menu, then empty the app\u2019s Trash.';
+      document.body.appendChild(saveBarEl);
+    } else if (saveBarEl) { saveBarEl.remove(); saveBarEl = null; }
   }
   function snap() { undoStack.push(JSON.stringify(state.tree)); if (undoStack.length > 60) undoStack.shift(); }
   function undo() {
@@ -20447,7 +20472,7 @@ body { width: max-content !important; min-width: 0 !important; }
     return doc;
   }
   // What was done on the phone comes back here: each change is applied once.
-  const PHONE_APPLIED = 'claudeNavigator.phoneApplied';
+  const PHONE_APPLIED = 'claudeNavigator.phoneApplied', PHONE_DROPPED = 'claudeNavigator.phoneDropped';
   let phoneMerging = false;
   // Hands the phone's push token to the connector. The main process reads the file the phone wrote and only
   // posts a token it has not already sent, so calling this often costs nothing.
@@ -20475,7 +20500,7 @@ body { width: max-content !important; min-width: 0 !important; }
       phoneTokenOver();
       if (!fresh.length) { if (list.length && !phoneMerge.told) { phoneMerge.told = true; window.navigatorApp.phoneApplied(applied); } return; }
       let chats = 0, dones = 0, files = 0, drives = 0, notes = 0;
-      let held = 0, asked = 0;
+      let held = 0, asked = 0; const dropped = [];
       for (const c of fresh) { let ok = false;
         try {
           const p = profiles().find(x => x.id === c.pid), t = p && (cos.teams || {})[p.id], st = t && t.nodes.find(x => x.id === c.staff);
@@ -20508,12 +20533,17 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
           }
         } catch (e) { console.error('Phone change', e); }
         // (one that could not be placed, say because the team has not loaded, is tried again for three days, then let go)
-        if (ok || Date.now() - (+c.at || 0) > 3 * 864e5) applied.push(c.id); else held++;
+        if (ok) applied.push(c.id);
+        else if (Date.now() - (+c.at || 0) > 3 * 864e5) { applied.push(c.id); dropped.push(c.id); }    // tried for three days: let go, and said so
+        else held++;
       }
       applied = applied.slice(-800); ls.set(PHONE_APPLIED, JSON.stringify(applied));
       if (chats || drives || notes) commit();
       try { phonePublish(); } catch (e) { /* published on the next change */ }
-      setTimeout(() => { try { window.navigatorApp.phoneApplied(applied); } catch (e) { /* told next time */ } }, 2500);   // (the new lists first, then the word that they are in)
+      let wasDropped = []; try { wasDropped = JSON.parse(ls.get(PHONE_DROPPED) || '[]'); } catch (e) { wasDropped = []; }
+      if (dropped.length) { wasDropped = wasDropped.concat(dropped).slice(-100); ls.set(PHONE_DROPPED, JSON.stringify(wasDropped)); }
+      setTimeout(() => { try { window.navigatorApp.phoneApplied(applied, wasDropped); } catch (e) { /* told next time */ } }, 2500);   // (the new lists first, then the word that they are in)
+      if (dropped.length) toast(`${dropped.length} thing${dropped.length === 1 ? '' : 's'} from your phone could not be done here, so ${dropped.length === 1 ? 'it was' : 'they were'} let go. Your phone has been told.`, null, 'fail');
       if (held) startNote(`phone: ${held} change${held === 1 ? '' : 's'} could not be placed yet`);
       const bits = [chats && `${chats} new chat${chats === 1 ? '' : 's'}`, drives && `${drives} conversation${drives === 1 ? '' : 's'} from your drive, kept in the Archive`, notes && `${notes} note${notes === 1 ? '' : 's'} turned into action${notes === 1 ? '' : 's'}`, dones && `${dones} marked done`, files && `${files} output${files === 1 ? '' : 's'} filed`].filter(Boolean);
       if (bits.length) toast(`From your phone: ${bits.join(', ')}.`);
@@ -20545,7 +20575,14 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     const sig = JSON.stringify(docs).replace(/"todayAt":\d+/g, '') + '|' + phonePush.s;
     if (sig === phoneLast || !Object.keys(docs).length) return;
     phoneLast = sig;
-    window.navigatorApp.phonePublish(docs, phonePush).then(r => { if (!r || !r.ok) phoneLast = ''; }).catch(() => { phoneLast = ''; });
+    window.navigatorApp.phonePublish(docs, phonePush).then(r => {
+      if (r && r.ok) { phonePublish.said = ''; return; }
+      phoneLast = '';
+      const why = (r && r.why) || '';
+      if (why && why !== phonePublish.said) { phonePublish.said = why; toast(why === 'no-icloud'
+        ? 'Your phone cannot be kept up to date: iCloud Drive is off on this Mac, so there is nowhere to put the team.'
+        : `Your phone cannot be kept up to date (${String(why).slice(0, 80)}).`, null, 'fail'); }
+    }).catch(() => { phoneLast = ''; });
   }
   function cosTeamOverview(p, t) {
     const L = [`# ${p.name} team overview`, 'Kept up to date by Claude Navigator whenever the team or their work changes.', '', '## Email', asstRule(p), ''];

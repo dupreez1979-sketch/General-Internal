@@ -1962,10 +1962,12 @@ ipcMain.handle('phone-push', async e => {
   try { const r = await connPost('push', { token }, c.t); if (r.ok) connTokenSent = token + '|' + (c.t || ''); return { ok: !!r.ok, ready: !!(r.data && r.data.ready), why: r.ok ? '' : 'refused' }; } catch (err) { return { ok: false, why: 'offline' }; }
 });
 let connTokenSent = '';
-ipcMain.handle('phone-applied', async (e, ids) => {
+ipcMain.handle('phone-applied', async (e, ids, dropped) => {
   if (!fromOwnWindow(e) || !Array.isArray(ids)) return false;
   const dir = phoneDir(); if (!dir) return false;
-  try { const f = path.join(dir, 'mac-applied.json'); await fs.promises.mkdir(dir, { recursive: true }); await fs.promises.writeFile(f + '.tmp', JSON.stringify({ v: 1, ids: ids.filter(x => typeof x === 'string').slice(-800) })); await fs.promises.rename(f + '.tmp', f); return true; } catch (err) { return false; }
+  // "dropped" are the ones this Mac gave up on. They are in "ids" too, so the phone stops offering them, but
+  // it needs to know they were let go rather than done, because it has been saying they were on their way.
+  try { const f = path.join(dir, 'mac-applied.json'); await fs.promises.mkdir(dir, { recursive: true }); await fs.promises.writeFile(f + '.tmp', JSON.stringify({ v: 1, ids: ids.filter(x => typeof x === 'string').slice(-800), dropped: (Array.isArray(dropped) ? dropped : []).filter(x => typeof x === 'string').slice(-100) })); await fs.promises.rename(f + '.tmp', f); return true; } catch (err) { return false; }
 });
 ipcMain.handle('dictation-start', () => { if (!isMac) return false; try { Menu.sendActionToFirstResponder('startDictation:'); return true; } catch (e) { return false; } });
 // A profile's invite design (logo, shapes, fonts, colours) is a file kept on this Mac only, never in the app itself.

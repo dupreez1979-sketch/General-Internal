@@ -159,7 +159,15 @@
   let changes = []; try { changes = JSON.parse(ls.get('changes') || '[]'); } catch (e) { changes = []; }
   const saveChanges = () => { ls.set('changes', JSON.stringify(changes)); let use = null; try { const u = useNow(); use = { m: u.m, cost: Math.round(useCost(u) * 1000) / 1000, n: u.n }; } catch (e) { /* sent next time */ } send({ do: 'save', json: JSON.stringify({ v: 1, changes, use }) }); };
   const CHANGE_SAID = { done: 'Marked done. Your Mac will pick it up.', note: 'Added to their list.', file: 'Filed. Your Mac will put it there.', chat: 'Saved to their work.', remember: 'I will remember that.', noteread: 'Dismissed. Your Mac clears it too.' };
-  const change = c => { changes.push(Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), pid: ui.pid }, c)); saveChanges(); render(); if (CHANGE_SAID[c.type]) toast(CHANGE_SAID[c.type]); };
+  // Held until the phone has actually written it down. It used to be said straight away, so a folder that
+  // could not be written to meant a week of ticking things off that never reached the Mac, all of it confirmed.
+  let saying = '';
+  const change = c => { changes.push(Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), pid: ui.pid }, c)); saying = CHANGE_SAID[c.type] || ''; saveChanges(); render(); };
+  window.phoneSaved = r => {
+    const said = saying; saying = '';
+    if (r && r.ok) { if (said) toast(said); return; }
+    toast(`That could not be saved on this phone${r && r.why ? ': ' + String(r.why).slice(0, 90) : ''}. Your Mac will not see it.`);
+  };
   const sameUrl = (a, b) => String(a || '').replace(/[?#].*$/, '').replace(/\/$/, '') === String(b || '').replace(/[?#].*$/, '').replace(/\/$/, '');
   // An action is work you can carry on: a chat, a note that starts one, or a Claude Code session. Everything
   // else Claude made (a document, deck, design, dashboard, design system) came out of the work and is an
@@ -953,6 +961,10 @@
   window.phoneData = d => {
     data = { state: d.state || 'none', profiles: (d.index && d.index.profiles) || [], teams: d.teams || {}, push: (d.index && d.index.push) || null };
     // Changes the Mac says it has applied are finished with (and anything older than two weeks is let go).
+    if (Array.isArray(d.dropped) && d.dropped.length) {
+      const gone = new Set(d.dropped), mine = changes.filter(c => gone.has(c.id));
+      if (mine.length) { changes = changes.filter(c => !gone.has(c.id)); saveChanges(); toast(`${mine.length === 1 ? 'Something' : mine.length + ' things'} you did here could not be done on your Mac, so ${mine.length === 1 ? 'it was' : 'they were'} let go. Have a look on your Mac.`); }
+    }
     if (Array.isArray(d.applied)) { const done = new Set(d.applied), n = changes.length; changes = changes.filter(c => !done.has(c.id) && Date.now() - c.at < 90 * 864e5); if (changes.length !== n || changes.length) saveChanges(); }
     else if (changes.length) saveChanges();
     render();

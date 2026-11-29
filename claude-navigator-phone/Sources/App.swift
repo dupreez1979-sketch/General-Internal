@@ -266,17 +266,27 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         }
     }
 
-    // What you did on the phone, for the Mac to pick up: written beside the team files.
+    // What you did on the phone, for the Mac to pick up: written beside the team files. Whether it was really
+    // written goes back to the page, because the page was saying "your Mac will pick it up" either way.
     func saveChanges(_ text: String) {
-        guard let folder = folderURL(), let data = text.data(using: .utf8) else { return }
+        guard let folder = folderURL() else { return toldSaved(false, "no team folder is chosen on this phone") }
+        guard let data = text.data(using: .utf8) else { return toldSaved(false, "it could not be prepared") }
         DispatchQueue.global(qos: .utility).async {
             let ok = folder.startAccessingSecurityScopedResource()
             defer { if ok { folder.stopAccessingSecurityScopedResource() } }
             var problem: NSError?
+            var wrote = false
             NSFileCoordinator().coordinate(writingItemAt: folder.appendingPathComponent("phone-changes.json"), options: .forReplacing, error: &problem) { at in
-                try? data.write(to: at, options: .atomic)
+                do { try data.write(to: at, options: .atomic); wrote = true } catch { wrote = false }
             }
+            let why = wrote ? "" : (problem?.localizedDescription ?? "the team folder could not be written to")
+            DispatchQueue.main.async { self.toldSaved(wrote, why) }
         }
+    }
+    private func toldSaved(_ ok: Bool, _ why: String) {
+        let payload: [String: Any] = ["ok": ok, "why": why]
+        guard let d = try? JSONSerialization.data(withJSONObject: payload), let t = String(data: d, encoding: .utf8) else { return }
+        ui.evaluateJavaScript("window.phoneSaved && window.phoneSaved(\(t))", completionHandler: nil)
     }
 
     private func deliver(_ payload: [String: Any]) {
