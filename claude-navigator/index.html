@@ -2214,6 +2214,12 @@
     box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
   #toast.fail #toastMsg { display: block; }
   #toast.fail button { color: #FFB4A8; }
+  dialog.ask-ok { max-width: min(460px, 92vw); }
+  dialog.ask-ok h2 { margin: 0 0 var(--sp-1h); }
+  dialog.ask-ok .hint { margin: 0 0 var(--sp-2); color: var(--muted); white-space: pre-wrap; line-height: 1.45; }
+  .btn.danger { background: var(--danger-soft); color: var(--danger-ink); border-color: color-mix(in srgb, var(--danger) 35%, transparent); font-weight: var(--fw-bold); }
+  .btn.danger:hover { background: var(--danger); color: #fff; }
+  .btn.left { margin-right: auto; }
   /* Progress is a state, not an event. One bar, above the toast, that appears, fills and goes. It never
      steals a toast's place, so a message can still arrive while something is downloading. */
   #prog { position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 8px); width: min(380px, calc(100vw - 32px));
@@ -4234,8 +4240,8 @@
     const chats = items.filter(x => /\/chat\//.test(x.url));
     if (!chats.length || !isApp) return toast('Only chats can be deleted from Claude here');
     const n = chats.length;
-    if (!asked && !confirm(`Delete ${n} chat${n === 1 ? '' : 's'} from Claude?\n\nThis deletes ${n === 1 ? 'it' : 'them'} from your Claude account for good, and removes ${n === 1 ? 'it' : 'them'} from your folders here. It cannot be undone.`)) return;
-    if (!asked && n > 10 && !confirm(`Really delete all ${n} chats from your Claude account?`)) return;
+    if (!asked && !(await askOk(`Delete ${n} chat${n === 1 ? '' : 's'} from Claude?\n\nThis deletes ${n === 1 ? 'it' : 'them'} from your Claude account for good, and removes ${n === 1 ? 'it' : 'them'} from your folders here. It cannot be undone.`))) return;
+    if (!asked && n > 10 && !(await askOk(`Really delete all ${n} chats from your Claude account?`))) return;
     toast(`Deleting ${n} chat${n === 1 ? '' : 's'} from Claude\u2026`);
     const res = await window.navigatorApp.deleteChats(chats.map(x => ({ url: x.url, org: x.org || null })));
     const gone = new Set(res.deleted.map(normUrl));
@@ -5078,9 +5084,9 @@
 
   // Real files made from the app: saved in the folder on disk and opened in their own app.
   const NEW_FILES = { word: 'Word Document', excel: 'Excel Spreadsheet', powerpoint: 'PowerPoint Presentation', text: 'Text File' };
-  function newFileIn(kind, folderId) {
+  async function newFileIn(kind, folderId) {
     if (!fsState.enabled) {
-      if (confirm('New files are saved in your folders on this Mac. Turn on Keep Folders on This Mac (in Documents \u203a Claude Navigator) now?')) enableFolderSync().then(() => newFileIn(kind, folderId));
+      if ((await askOk('New files are saved in your folders on this Mac. Turn on Keep Folders on This Mac (in Documents \u203a Claude Navigator) now?'))) enableFolderSync().then(() => newFileIn(kind, folderId));
       return;
     }
     openDialog({
@@ -5778,21 +5784,21 @@
     return l;
   }
 
-  function removeNode(id, { asked = false } = {}) {
+  async function removeNode(id, { asked = false } = {}) {
     const loc = locate(id);
     if (!loc) return;
     const n = loc.node;
     const files = [];
     walk([n], x => { if (x.type === 'file') files.push(x); });
     const askedAboutFiles = !!(fsState.enabled && files.length);
-    if (!asked && askedAboutFiles && !confirm(n.type === 'file' ? `Move \u201c${n.name}\u201d to the Trash?` : `Delete \u201c${n.name}\u201d? The ${files.length} file${files.length === 1 ? '' : 's'} in it will be moved to the Trash.`)) return;
+    if (!asked && askedAboutFiles && !(await askOk(n.type === 'file' ? `Move \u201c${n.name}\u201d to the Trash?` : `Delete \u201c${n.name}\u201d? The ${files.length} file${files.length === 1 ? '' : 's'} in it will be moved to the Trash.`))) return;
     if (!asked && !askedAboutFiles && n.children && n.children.length) {
       let c = 0;
       walk(n.children, () => c++);
       const what = n.type === 'folder' ? `the ${c} item${c === 1 ? '' : 's'} inside it` : `its ${c} attached item${c === 1 ? '' : 's'}`;
-      if (!confirm(n.type === 'folder'
+      if (!(await askOk(n.type === 'folder'
         ? `Delete the folder \u201c${n.name}\u201d and ${what}? Chats and outputs in it stay in Claude.`
-        : `Remove \u201c${n.name}\u201d and ${what} from this folder? They stay in Claude.`)) return;
+        : `Remove \u201c${n.name}\u201d and ${what} from this folder? They stay in Claude.`))) return;
     }
     snap();
     forgetAttachment(n, loc.parent);
@@ -5823,8 +5829,8 @@
     const others = nodes.filter(n => !chats.includes(n) && !boards.includes(n));
     if (boards.length && !chats.length) {
       const o = others.length, c = boards.length;
-      if (!confirm(`Delete ${c === 1 ? `\u201c${boards[0].name}\u201d` : `${c} boards`} in monday.com?\n\n${c === 1 ? 'It goes' : 'They go'} to monday.com's trash (restorable for 30 days) and ${c === 1 ? 'is' : 'are'} removed from your folders.` +
-        (o ? `\n\nThe other ${o} selected item${o === 1 ? '' : 's'} ${o === 1 ? 'is' : 'are'} deleted here too.` : ''))) return;
+      if (!(await askOk(`Delete ${c === 1 ? `\u201c${boards[0].name}\u201d` : `${c} boards`} in monday.com?\n\n${c === 1 ? 'It goes' : 'They go'} to monday.com's trash (restorable for 30 days) and ${c === 1 ? 'is' : 'are'} removed from your folders.` +
+        (o ? `\n\nThe other ${o} selected item${o === 1 ? '' : 's'} ${o === 1 ? 'is' : 'are'} deleted here too.` : '')))) return;
       if (o) removeNodes(others.map(n => n.id), { asked: true });
       return deleteMondayBoards(boards.map(n => n.url), { asked: true });
     }
@@ -5843,8 +5849,8 @@
     const msg = `Delete ${c === 1 ? `\u201c${chats[0].name}\u201d` : `${c} chats`} from Claude?\n\n` +
       `${c === 1 ? 'It is' : 'They are'} deleted from your Claude account for good and removed from your folders. This cannot be undone.` +
       (o ? `\n\nThe other ${o} selected item${o === 1 ? '' : 's'} ${o === 1 ? 'is' : 'are'} deleted here too.` : '');
-    if (!confirm(msg)) return;
-    if (c > 10 && !confirm(`Really delete all ${c} chats from your Claude account?`)) return;
+    if (!(await askOk(msg))) return;
+    if (c > 10 && !(await askOk(`Really delete all ${c} chats from your Claude account?`))) return;
     if (o) removeNodes(others.map(n => n.id), { asked: true });
     await deleteFromClaude(chats.map(chatItem), { asked: true });
   }
@@ -5870,7 +5876,7 @@
   }
   // Claude items are only taken out of your folders, so they are "removed". Folders and files really go, so they are "deleted".
   const removeWord = ids => ids.every(id => { const n = nodeOf(id); return n && n.type === 'link'; }) ? 'Remove' : 'Delete';
-  function removeNodes(ids, { asked = false } = {}) {
+  async function removeNodes(ids, { asked = false } = {}) {
     ids = outermost(ids);
     if (!ids.length) return;
     if (ids.length === 1) return removeNode(ids[0], { asked });
@@ -5880,7 +5886,7 @@
     let files = 0;
     ids.forEach(id => walk([nodeOf(id)], x => { if (x.type === 'file') files++; }));
     const trashNote = fsState.enabled && files ? ` The ${files} file${files === 1 ? '' : 's'} among them will be moved to the Trash.` : '';
-    if (!asked && (inside || trashNote) && !confirm(`${word} these ${ids.length} items${inside ? `, and the ${inside} item${inside === 1 ? '' : 's'} inside the selected folders` : ''}?${trashNote} Chats and outputs stay in Claude.`)) return;
+    if (!asked && (inside || trashNote) && !(await askOk(`${word} these ${ids.length} items${inside ? `, and the ${inside} item${inside === 1 ? '' : 's'} inside the selected folders` : ''}?${trashNote} Chats and outputs stay in Claude.`))) return;
     snap();
     for (const id of ids) {
       const l = locate(id);
@@ -7346,8 +7352,8 @@
     '-',
     { label: 'Log Out', url: 'https://claude.ai/logout', confirm: true },
   ];
-  function openAccountLink(a) {
-    if (a.confirm && !confirm('Log out of Claude in this app?')) return;
+  async function openAccountLink(a) {
+    if (a.confirm && !(await askOk('Log out of Claude in this app?'))) return;
     if (a.external || !isApp) return openExternal(a.url);
     state.lastFolderId = null;
     go({ kind: 'page', url: a.url });
@@ -7446,7 +7452,7 @@
     const boards = urls.map(mondayBoardFor).filter(Boolean);
     if (!boards.length) return toast('Those boards are not in your monday.com list. Refresh and try again.');
     const n = boards.length;
-    if (!asked && !confirm(`Delete ${n === 1 ? `\u201c${boards[0].name}\u201d` : `${n} boards`} in monday.com?\n\n${n === 1 ? 'It goes' : 'They go'} to monday.com's trash, where ${n === 1 ? 'it' : 'they'} can be restored for 30 days, and ${n === 1 ? 'is' : 'are'} removed from your folders here.`)) return;
+    if (!asked && !(await askOk(`Delete ${n === 1 ? `\u201c${boards[0].name}\u201d` : `${n} boards`} in monday.com?\n\n${n === 1 ? 'It goes' : 'They go'} to monday.com's trash, where ${n === 1 ? 'it' : 'they'} can be restored for 30 days, and ${n === 1 ? 'is' : 'are'} removed from your folders here.`))) return;
     toast(`Deleting ${n} board${n === 1 ? '' : 's'} in monday.com\u2026`);
     const res = await window.navigatorApp.mondayDeleteBoards(boards.map(b => b.id));
     const gone = new Set(res.deleted);
@@ -7648,7 +7654,7 @@
       mondayData.connected && { label: 'Refresh from monday.com', run: () => mondayRefresh(true) },
       { label: mondayData.connected ? 'Change API Token\u2026' : 'Connect monday.com\u2026', run: openMondayConnect },
       mondayData.connected && { label: 'Disconnect monday.com', run: async () => {
-        if (!confirm('Disconnect monday.com? The token is removed from this Mac. Boards already in your folders stay there.')) return;
+        if (!(await askOk('Disconnect monday.com? The token is removed from this Mac. Boards already in your folders stay there.'))) return;
         await window.navigatorApp.mondayDisconnect();
         mondayData = { connected: false };
         ls.set('claudeNavigator.monday.v1', JSON.stringify(mondayData));
@@ -8198,12 +8204,12 @@
     cosChange(() => { t.nodes.push(n); cosUi.sel = n.id; }, null);
     setTimeout(() => { const f = document.querySelector('.cos-detail input[name="name"]'); if (f) { f.focus(); f.select(); } }, 30);
   }
-  function cosRemove(id) {
+  async function cosRemove(id) {
     const t = cosTeam();
     const n = cosNode(t, id);
     if (!n || n.chief) return;
     const kids = cosKids(t, id);
-    if (!confirm(`Remove ${n.kind === 'dept' ? 'the department ' : ''}“${n.name}”?${kids.length ? ` The ${kids.length} ${kids.length === 1 ? 'member' : 'members'} below ${kids.length === 1 ? 'moves' : 'move'} up to ${(cosNode(t, n.parent) || {}).name}.` : ''}`)) return;
+    if (!(await askOk(`Remove ${n.kind === 'dept' ? 'the department ' : ''}“${n.name}”?${kids.length ? ` The ${kids.length} ${kids.length === 1 ? 'member' : 'members'} below ${kids.length === 1 ? 'moves' : 'move'} up to ${(cosNode(t, n.parent) || {}).name}.` : ''}`))) return;
     cosChange(() => {
       for (const k of kids) { k.parent = n.parent; if (n.kind === 'dept') k.lead = false; }
       t.nodes = t.nodes.filter(x => x.id !== id);
@@ -9667,7 +9673,7 @@
       { label: 'Use Another Project', key: '▸', run: () => showMenu(lastMenuX, lastMenuY, [
         ...(lib.projects || []).filter(pr => normUrl(pr.url) !== normUrl(P.url)).slice(0, 40).map(pr => ({ label: pr.name || 'Untitled project', icon: 'project', run: () => { cosChange(() => { n.claudeProject = { name: pr.name || 'Claude project', url: pr.url }; delete n.instructionsAt; }, `${n.name} now uses “${pr.name}”`); cosStartSetup(n); } })),
         '-', { label: 'Refresh from Claude (for a project made just now)', run: () => { cosUi.projectsReadAt = 0; cosFreshProjects(() => toast('Your Claude projects are read again. Open the list once more.')); toast('Reading your projects from Claude…'); } }]) },
-      { label: 'Make a New Project for Them…', run: () => { if (!confirm(`Make a new Claude Project for ${n.name}? Their current project stays in Claude.`)) return; cosChange(() => { delete n.claudeProject; delete n.instructionsAt; }, null); cosStartSetup(n); } },
+      { label: 'Make a New Project for Them…', run: async () => { if (!(await askOk(`Make a new Claude Project for ${n.name}? Their current project stays in Claude.`))) return; cosChange(() => { delete n.claudeProject; delete n.instructionsAt; }, null); cosStartSetup(n); } },
       { label: 'Unlink the Project', run: () => cosChange(() => { delete n.claudeProject; delete n.instructionsAt; }, `Unlinked ${n.name}’s Claude Project`) },
       '-',
       { label: 'Open the Project in a New Window', run: () => openNewWindow(P.url) },
@@ -9769,7 +9775,7 @@
       { head: `${n.name}\u2019s whiteboard` },
       { label: 'Open in Your Browser', sub: 'See it full size outside the app.', svg: ST_ICON.open, tint: TINT.grey, run: () => window.open(n.whiteboard.url, '_blank') },
       { label: 'Replace It\u2026', sub: 'Make a new one, or use another whiteboard, in its place.', svg: ST_ICON.wb, tint: TINT.gold, run: () => showMenu(lastMenuX, lastMenuY, [{ head: 'Replace the whiteboard' }, ...addRows]) },
-      { label: 'Remove the Whiteboard', sub: 'Takes the tab away. The whiteboard itself stays in Claude.', svg: ST_ICON.trash, tint: TINT.red, run: () => { if (!confirm(`Take the whiteboard off ${n.name}\u2019s page? The whiteboard itself stays in Claude.`)) return; cosChange(() => { delete n.whiteboard; if (cosUi.tab === 'whiteboard') { cosUi.tab = 'work'; cosUi.toFolder = true; } }, `Removed ${n.name}\u2019s whiteboard`); } },
+      { label: 'Remove the Whiteboard', sub: 'Takes the tab away. The whiteboard itself stays in Claude.', svg: ST_ICON.trash, tint: TINT.red, run: async () => { if (!(await askOk(`Take the whiteboard off ${n.name}\u2019s page? The whiteboard itself stays in Claude.`))) return; cosChange(() => { delete n.whiteboard; if (cosUi.tab === 'whiteboard') { cosUi.tab = 'work'; cosUi.toFolder = true; } }, `Removed ${n.name}\u2019s whiteboard`); } },
     ] : [{ head: 'Add a whiteboard' }, ...addRows]);
   }
   // The whiteboard of one action (an item in a staff member's Work).
@@ -9788,7 +9794,7 @@
       curArt && { label: 'Use the Page Open Now', run: () => itemBoardSet(id, realTitle(state.pageTitle), cur) },
       { label: 'Paste a Whiteboard Link\u2026', run: () => askText('The whiteboard\u2019s link, from Claude', '', v => { if (!boardLinkOk(v)) return toast('That is not a link to a Claude page.'); itemBoardSet(id, '', v.trim()); }, 'Use It') },
       x.board && '-',
-      x.board && { label: 'Remove the Whiteboard\u2026', run: () => { if (!confirm('Take the whiteboard off this action? The whiteboard itself stays in Claude.')) return; snap(); delete x.board; commit(); try { cosPaintActions(); } catch (e) { /* not showing */ } } },
+      x.board && { label: 'Remove the Whiteboard\u2026', run: async () => { if (!(await askOk('Take the whiteboard off this action? The whiteboard itself stays in Claude.'))) return; snap(); delete x.board; commit(); try { cosPaintActions(); } catch (e) { /* not showing */ } } },
     ].filter(Boolean));
   }
   function cosUseDashboard(n, x) {
@@ -9798,8 +9804,8 @@
     const mine = (lib.artifacts || []).filter(a => libKind(a, 'artifacts') === 'dashboard').slice(0, 25);
     let cur = state.loc.kind === 'page' ? state.pageUrl : '';
     const curArt = cur && itemKindOf(pathOf(cur)) === 'artifact' && !(n.dashboard && normUrl(cur) === normUrl(cosDashUrl(n.dashboard)));
-    const remove = () => {
-      if (!confirm(`Remove the dashboard from ${n.name}? It stays in Claude; only the tab here goes. You can delete it in Claude if you no longer need it.`)) return;
+    const remove = async () => {
+      if (!(await askOk(`Remove the dashboard from ${n.name}? It stays in Claude; only the tab here goes. You can delete it in Claude if you no longer need it.`))) return;
       cosChange(() => { delete n.dashboard; delete n.dashFirst; if (cosUi.tab === 'dashboard') { cosUi.tab = 'work'; cosUi.toFolder = true; } }, `Removed ${n.name}\u2019s dashboard`);
     };
     const addRows = [
@@ -12395,7 +12401,7 @@ body { width: max-content !important; min-width: 0 !important; }
   async function calGDelete(inst, series) {
     const what = inst.ev.title || 'this meeting';
     const others = inst.g.organiser && inst.ev.attendees.length;
-    if (!confirm(`Delete “${what}”${series ? ' and every meeting in the series' : ''}?${others ? ' The people invited are told it is cancelled.' : ''}`)) return;
+    if (!(await askOk(`Delete “${what}”${series ? ' and every meeting in the series' : ''}?${others ? ' The people invited are told it is cancelled.' : ''}`))) return;
     const gone = calG.inst.filter(i => i === inst || i.key === inst.key || (series && inst.g.master && i.g && i.g.acc === inst.g.acc && (i.g.master === inst.g.master || i.g.id === inst.g.master)));
     calG.inst = calG.inst.filter(i => !gone.includes(i));
     calClosePop(); calViewClose(); calRender(); toast('Deleted');
@@ -13359,7 +13365,7 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   // A yes-or-no question is asked on a sheet attached to the window, with the action's own name on the button and
   // Cancel beside it, and a warning look when it destroys something. The first sentence is the question; the rest is
-  // the explanation under it. (Every existing confirm(...) and alert(...) in the app goes through here.)
+  // the explanation under it. (Every existing (await askOk(...)) and alert(...) in the app goes through here.)
   (() => {
     const box = o => { try { return isApp && window.navigatorApp.confirmBox ? window.navigatorApp.confirmBox(o) : null; } catch (e) { return null; } };
     const split = msg => { const t = String(msg == null ? '' : msg).trim(), m = /^([\s\S]*?[?.!])(\s+|$)/.exec(t); return m && m[1].length < t.length ? { message: m[1].trim(), detail: t.slice(m[0].length).trim() } : { message: t, detail: '' }; };
@@ -13696,14 +13702,14 @@ body { width: max-content !important; min-width: 0 !important; }
       a.needsSignIn && { label: 'Sign In Again\u2026', run: () => mailAddAccount(null, a.more) },
       { label: 'Check and Repair', key: '\u25B8', run: () => showMenu(lastMenuX, lastMenuY, [
       (() => { const b = mailUi.ix && mailUi.ix.boxes.find(x => x.key === a.id); return { label: !b ? 'Search: getting ready' : b.error ? `Search: ${b.error}` : b.complete ? `Search: ${b.count.toLocaleString()} emails ready` : `Search: reading mail in (${b.count.toLocaleString()} so far)`, disabled: true, run: () => {} }; })(),
-      { label: 'Read All Mail In for Search Again', run: async () => { if (!confirm(`Build the search index for ${a.email} again from the start? Search keeps working while it does, using Microsoft\u2019s search for what is missing.`)) return; await window.navigatorApp.mailIndexReset(a.id); toast('Reading mail in again for search'); setTimeout(mailIndexTell, 3000); } },
+      { label: 'Read All Mail In for Search Again', run: async () => { if (!(await askOk(`Build the search index for ${a.email} again from the start? Search keeps working while it does, using Microsoft\u2019s search for what is missing.`))) return; await window.navigatorApp.mailIndexReset(a.id); toast('Reading mail in again for search'); setTimeout(mailIndexTell, 3000); } },
       '-',
       { label: 'Read Folders Again', run: () => { delete mailUi.folders[a.id]; mailStart(true); } },
       { label: 'Mail Health\u2026', run: () => mailHealth() },
       ].filter(Boolean)) },
       '-',
       { label: 'Remove This Account from the App…', run: async () => {
-        if (!confirm(`Remove ${a.email} from Claude Navigator? Your mail stays in Outlook; the app just signs out of this account.`)) return;
+        if (!(await askOk(`Remove ${a.email} from Claude Navigator? Your mail stays in Outlook; the app just signs out of this account.`))) return;
         await window.navigatorApp.acctRemove(a.id);
         delete mailState.profiles[a.id]; if (mailState.shared) delete mailState.shared[a.id]; if (mailState.sel && mailState.sel.acc.split('>')[0] === a.id) mailState.sel = null; mailSave();
         mailStart(true);
@@ -13747,6 +13753,32 @@ body { width: max-content !important; min-width: 0 !important; }
     if (into && into.host && into.host.isConnected) { d.classList.add('dlg-in'); d.setAttribute('open', ''); d.close = () => {}; d.remove = () => { if (d.isConnected) setTimeout(into.again, 0); }; into.host.replaceChildren(d); setTimeout(() => sheetTidy(d), 0); return d; }
     document.body.appendChild(d); d.addEventListener('close', () => d.remove()); d.showModal(); return d;
   };
+  // The app's own yes-or-no, in place of the operating system's box. A question that destroys something puts
+  // its button on the left, in red, away from where Save usually sits, so the dangerous one is never the one
+  // your hand is already going to. Returns a promise: true if you went ahead.
+  const ASK_VERB = [[/^delete\b/i, 'Delete', 1], [/^remove\b/i, 'Remove', 1], [/\btrash\b/i, 'Move to Trash', 1], [/^disconnect\b/i, 'Disconnect', 1],
+    [/^log out\b/i, 'Log Out', 1], [/^discard\b/i, 'Discard', 1], [/^forget\b/i, 'Forget', 1], [/^clear\b/i, 'Clear', 1], [/^replace\b/i, 'Replace', 1],
+    [/^take\b/i, 'Take It Off', 1], [/^stop\b/i, 'Stop', 1], [/^really\b/i, 'Yes, Go Ahead', 1], [/^turn on\b/i, 'Turn On', 0], [/^save\b/i, 'Save', 0], [/^add\b/i, 'Add', 0]];
+  function askOk(question, opt = {}) {
+    const first = String(question || '').split('\n')[0].trim();
+    const guess = ASK_VERB.find(([re]) => re.test(first)) || [null, 'OK', 0];
+    const ok = opt.ok || guess[1], danger = opt.danger !== undefined ? opt.danger : !!guess[2], detail = opt.detail || '';
+    return new Promise(res => {
+      const d = mailDlg('ask-ok' + (danger ? ' ask-danger' : ''),
+        `<h2></h2>${detail ? '<p class="hint"></p>' : ''}<div class="dlg-actions">${danger
+          ? '<button class="btn danger left" data-x="ok"></button><span class="dlg-spacer"></span><button class="btn-primary" data-x="no">Cancel</button>'
+          : '<button class="btn" data-x="no">Cancel</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="ok"></button>'}</div>`);
+      d.querySelector('h2').textContent = String(question || '').split('\n')[0];
+      const rest = String(question || '').split('\n').slice(1).join('\n').trim();
+      if (detail || rest) { const h = d.querySelector('.hint') || d.querySelector('h2').insertAdjacentElement('afterend', Object.assign(document.createElement('p'), { className: 'hint' })); h.textContent = detail || rest; }
+      d.querySelector('[data-x="ok"]').textContent = ok;
+      let said = false;
+      const fin = v => { if (said) return; said = true; res(v); d.close(); };
+      d.addEventListener('click', e => { const x = e.target.dataset && e.target.dataset.x; if (x) fin(x === 'ok'); });
+      d.addEventListener('close', () => { if (!said) { said = true; res(false); } });
+      setTimeout(() => { const b = d.querySelector(danger ? '[data-x="no"]' : '[data-x="ok"]'); if (b) b.focus(); }, 0);
+    });
+  }
   function askText(title, start, done, okLabel = 'Save') {
     const d = mailDlg('mail-askstaff', '<h2></h2><input class="ask" style="width:100%;font:inherit;padding:6px 8px;box-sizing:border-box"><div class="dlg-actions"><button class="btn" data-x="cancel">Cancel</button><button class="btn-primary" data-x="ok"></button></div>');
     d.querySelector('h2').textContent = title; d.querySelector('[data-x="ok"]').textContent = okLabel;
@@ -13881,7 +13913,7 @@ body { width: max-content !important; min-width: 0 !important; }
           row.querySelector('.tx span').textContent = (ru.hasError ? 'Outlook reports a problem with this rule. ' : '') + mailRuleSays(ru, a.id);
           const cb = row.querySelector('input'); cb.checked = !!ru.isEnabled;
           cb.addEventListener('change', async () => { const sv = await mailApi(a.id, { method: 'PATCH', path: `${base}/${ru.id}`, body: { isEnabled: cb.checked } }); if (!sv.ok) { cb.checked = !cb.checked; return toast(`Could not change the rule: ${sv.error || 'try again'}`); } ru.isEnabled = cb.checked; row.classList.toggle('off', !cb.checked); });
-          row.querySelector('[data-r="del"]').addEventListener('click', async e => { e.stopPropagation(); if (!confirm(`Delete the rule “${ru.displayName}”?`)) return; const sv = await mailApi(a.id, { method: 'DELETE', path: `${base}/${ru.id}` }); if (!sv.ok) return toast(`Could not delete the rule: ${sv.error || 'try again'}`); list(); });
+          row.querySelector('[data-r="del"]').addEventListener('click', async e => { e.stopPropagation(); if (!(await askOk(`Delete the rule “${ru.displayName}”?`))) return; const sv = await mailApi(a.id, { method: 'DELETE', path: `${base}/${ru.id}` }); if (!sv.ok) return toast(`Could not delete the rule: ${sv.error || 'try again'}`); list(); });
           { const at = rules.indexOf(ru), swap = async other => { if (!other) return; const s1 = ru.sequence || at + 1, s2 = other.sequence || rules.indexOf(other) + 1; const r1 = await mailApi(a.id, { method: 'PATCH', path: `${base}/${ru.id}`, body: { sequence: s2 } }); const r2 = r1.ok ? await mailApi(a.id, { method: 'PATCH', path: `${base}/${other.id}`, body: { sequence: s1 === s2 ? s2 + 1 : s1 } }) : r1; if (!r2.ok) toast(`Could not move the rule: ${r2.error || 'try again'}`); list(); };
             const up = row.querySelector('[data-r="up"]'), dn = row.querySelector('[data-r="down"]'); up.disabled = at === 0 || !!ru.isReadOnly; dn.disabled = at === rules.length - 1 || !!ru.isReadOnly;
             up.addEventListener('click', e => { e.stopPropagation(); swap(rules[at - 1]); }); dn.addEventListener('click', e => { e.stopPropagation(); swap(rules[at + 1]); }); }
@@ -13952,11 +13984,11 @@ body { width: max-content !important; min-width: 0 !important; }
           if (f('read').checked) act.markAsRead = true;
           if (f('del').checked) act.delete = true;
           if (!Object.keys(act).length && !Object.keys(moreA).length) return toast('Choose what the rule should do.');
-          if (!Object.keys(cond).length && !confirm('This rule has no conditions, so it will apply to every message that arrives. Save it anyway?')) return;
-          if (act.delete && !confirm('Messages this rule matches will go straight to Deleted Items. Save it?')) return;
+          if (!Object.keys(cond).length && !(await askOk('This rule has no conditions, so it will apply to every message that arrives. Save it anyway?'))) return;
+          if (act.delete && !(await askOk('Messages this rule matches will go straight to Deleted Items. Save it?'))) return;
           act.stopProcessingRules = f('stop').checked;
           Object.assign(cond, moreC); Object.assign(act, moreA);          // (what the form does not show goes back unchanged)
-          if (!confirm(`This rule will do this to mail as it arrives:\n\n${mailRuleSays({ conditions: cond, actions: act }, a.id)}\n\nSave it?`)) return;
+          if (!(await askOk(`This rule will do this to mail as it arrives:\n\n${mailRuleSays({ conditions: cond, actions: act }, a.id)}\n\nSave it?`))) return;
           const name = f('name').value.trim() || (whole[0] || part[0] ? `From ${whole[0] || part[0]}` : cond.subjectContains ? `Subject: ${cond.subjectContains[0]}` : 'New rule');
           btn.disabled = true;
           const sv = ru
@@ -14007,8 +14039,8 @@ body { width: max-content !important; min-width: 0 !important; }
       inp.focus();
     });
   }
-  function mailRemoveShared(a) {
-    if (!confirm(`Take ${a.email} out of Claude Navigator? The mailbox and its mail stay as they are in Outlook.`)) return;
+  async function mailRemoveShared(a) {
+    if (!(await askOk(`Take ${a.email} out of Claude Navigator? The mailbox and its mail stay as they are in Outlook.`))) return;
     mailState.shared[a.via] = (mailState.shared[a.via] || []).filter(x => x.address !== a.email);
     if (mailState.sel && mailState.sel.acc === a.id) mailState.sel = null;
     mailSave(); try { calG.key = ''; } catch (e) { /* calendar not started */ }
@@ -14833,7 +14865,7 @@ body { width: max-content !important; min-width: 0 !important; }
       '-',
       { label: 'Rename…', disabled: sys, run: () => ask('Rename Folder', f.displayName, async n => after(await mailApi(a.id, { method: 'PATCH', path: `/me/mailFolders/${f.id}`, body: { displayName: n } }))) },
       { label: 'Delete Folder…', disabled: sys, run: async () => {
-        if (!confirm(`Delete the folder “${f.displayName}” and everything in it? It goes to Deleted Items in Outlook.`)) return;
+        if (!(await askOk(`Delete the folder “${f.displayName}” and everything in it? It goes to Deleted Items in Outlook.`))) return;
         if (mailState.sel && mailState.sel.folder === f.id) mailState.sel = null;
         after(await mailApi(a.id, { method: 'DELETE', path: `/me/mailFolders/${f.id}` }));
       } },
@@ -15034,11 +15066,11 @@ body { width: max-content !important; min-width: 0 !important; }
       R.style.visibility = cur ? 'visible' : 'hidden';
       if (cur) { nm.value = cur.name || ''; ed.innerHTML = cur.html || ''; const ub = d.querySelector('[data-x="usual"]'); ub.textContent = cur.usual ? 'This Is the Usual One' : 'Make It the Usual One'; ub.disabled = !!cur.usual; }
     };
-    d.addEventListener('click', e => {
+    d.addEventListener('click', async e => {
       const x = e.target.dataset && e.target.dataset.x; if (!x) return;
       if (x === 'new') { keep(); cur = { id: uid(), name: 'New signature', html: '', usual: !list.length }; list.push(cur); paint(); nm.focus(); nm.select(); return; }
       if (x === 'usual' && cur) { keep(); list.forEach(z => { z.usual = z === cur; }); sigSync(a.id, pid); paint(); return toast('That is now the usual signature'); }
-      if (x === 'del' && cur) { if (!confirm(`Delete the signature “${cur.name}”?`)) return; const was = cur.usual; list.splice(list.indexOf(cur), 1); if (was && list[0]) list[0].usual = true; cur = list.find(z => z.usual) || list[0] || null; sigSync(a.id, pid); paint(); return; }
+      if (x === 'del' && cur) { if (!(await askOk(`Delete the signature “${cur.name}”?`))) return; const was = cur.usual; list.splice(list.indexOf(cur), 1); if (was && list[0]) list[0].usual = true; cur = list.find(z => z.usual) || list[0] || null; sigSync(a.id, pid); paint(); return; }
       if (x === 'design') { keep(); sigSync(a.id, pid); const base = cur ? cur.html : mailSigOf(a.id, pid); d.close(); return sigDesignStart(a, pid, base); }
       if (x === 'ok') { keep(); sigSync(a.id, pid); toast('Signatures saved'); d.close(); }
     });
@@ -15422,7 +15454,7 @@ body { width: max-content !important; min-width: 0 !important; }
           { label: 'Change My Signature\u2026', run: () => mailEditSignature(acc) },
         ]);
       }
-      if (what === 'discard') { if (!confirm('Delete this draft?')) return; await mailApi(C.acc, { method: 'DELETE', path: `/me/messages/${C.id}` }); toast('Draft deleted'); return shut(); }
+      if (what === 'discard') { if (!(await askOk('Delete this draft?'))) return; await mailApi(C.acc, { method: 'DELETE', path: `/me/messages/${C.id}` }); toast('Draft deleted'); return shut(); }
       if (what === 'save' || what === 'close' || what === 'send') await pics();
       const v = fields();
       if (what === 'save') { if (C.saving) return; C.saving = true; const sv = await mailApi(C.acc, { method: 'PATCH', path: `/me/messages/${C.id}`, body: Object.assign({}, v.body, { toRecipients: v.lists.to.filter(z => !z.bad), ccRecipients: v.lists.cc.filter(z => !z.bad), bccRecipients: v.lists.bcc.filter(z => !z.bad) }) }); C.saving = false; if (sv.ok) mailRefreshFolders(); if (sv.ok && sv.localId) C.id = sv.localId; return toast(sv.ok ? (isLocalId(C.id) ? 'Saved in Drafts, on this Mac' : 'Saved in Drafts') : `Could not save the draft: ${sv.error || 'try again'}`); }
@@ -15433,7 +15465,7 @@ body { width: max-content !important; min-width: 0 !important; }
         if (v.bad) return toast(`“${v.bad.bad}” is not an email address.`);
         if (!v.lists.to.length && !v.lists.cc.length && !v.lists.bcc.length) return toast('Add someone to send it to.');
         if (C.files.some(fl => !fl.sent)) return toast('Wait a moment: a file is still being attached.');
-        if (!v.body.subject && !confirm('Send without a subject?')) return;
+        if (!v.body.subject && !(await askOk('Send without a subject?'))) return;
         // Offline (or a message that lives in the Outbox): it is kept in full on this Mac and joins the waiting list.
         // The press of Send is checked in the same way as an ordinary one; it is sent when you are back online.
         if (isLocalId(C.id) || offIs()) {
@@ -17369,9 +17401,9 @@ body { width: max-content !important; min-width: 0 !important; }
     f('notes').value = L.notes || '';
     const told = () => { d.querySelector('.learned').textContent = L.sent.length ? `Also learns from your last ${L.sent.length} sent ${L.sent.length === 1 ? 'email' : 'emails'}, to match your voice.` : 'It will also learn from the emails you send from here, to match your voice. Nothing yet.'; d.querySelector('[data-x="forget"]').disabled = !L.sent.length; };
     told();
-    d.addEventListener('click', e => {
+    d.addEventListener('click', async e => {
       const x = e.target.dataset && e.target.dataset.x; if (!x) return;
-      if (x === 'forget') { if (confirm('Forget the wording kept from the emails you have sent? Your notes stay.')) { L.sent = []; mailSave(); told(); } return; }
+      if (x === 'forget') { if ((await askOk('Forget the wording kept from the emails you have sent? Your notes stay.'))) { L.sent = []; mailSave(); told(); } return; }
       if (x === 'ok') { L.notes = f('notes').value; mailSave(); toast('Saved'); }
       d.close();
     });
@@ -17934,8 +17966,8 @@ body { width: max-content !important; min-width: 0 !important; }
       { label: 'Detach Clara…', run: () => cosDetachClara(n) },
     ]);
   }
-  function cosDetachClara(n) {
-    if (!confirm(`Detach Clara from ${n.name}? Their Scheduling tab goes; everything else stays.`)) return;
+  async function cosDetachClara(n) {
+    if (!(await askOk(`Detach Clara from ${n.name}? Their Scheduling tab goes; everything else stays.`))) return;
     cosChange(() => { delete n.clara; if (cosUi.tab === 'clara') { cosUi.tab = 'work'; cosUi.toFolder = true; } }, `Detached Clara from ${n.name}`);
   }
   // Opens a new email in Outlook, from the staff member's sending address, with Clara copied in.
@@ -18637,10 +18669,10 @@ body { width: max-content !important; min-width: 0 !important; }
         const st = connUi.status;
         if (!st) { row('Claude Connector', 'Checking\u2026'); window.navigatorApp.connStatus().then(r => { connUi.status = r || { on: false }; show(); }); return; }
         row('Connect Claude to This App', st.on ? 'On. In any Claude chat you can say \u201cput this in my calendar\u201d or \u201cdraft that email\u201d, and it appears here for you to approve. Nothing is sent or changed until you say so.' : 'Off. When on, Claude can hand emails, meetings and calendar changes straight to this app for you to approve, from any chat.',
-          [st.on ? 'Turn Off' : 'Turn On', async () => { if (st.on) { if (!confirm('Turn the connector off? Claude will no longer be able to hand things to this app. Remove it from Claude\u2019s connectors too.')) return; await window.navigatorApp.connOff(); connUi.status = { on: false }; ls.set('claudeNavigator.connOn', '0'); } else { const r = await window.navigatorApp.connOn(); if (!r || !r.ok) toast((r && r.error) || 'The connector could not be set up.'); connUi.status = await window.navigatorApp.connStatus(); ls.set('claudeNavigator.connOn', connUi.status && connUi.status.on ? '1' : '0'); connPoll(); } show(); }]);
+          [st.on ? 'Turn Off' : 'Turn On', async () => { if (st.on) { if (!(await askOk('Turn the connector off? Claude will no longer be able to hand things to this app. Remove it from Claude\u2019s connectors too.'))) return; await window.navigatorApp.connOff(); connUi.status = { on: false }; ls.set('claudeNavigator.connOn', '0'); } else { const r = await window.navigatorApp.connOn(); if (!r || !r.ok) toast((r && r.error) || 'The connector could not be set up.'); connUi.status = await window.navigatorApp.connStatus(); ls.set('claudeNavigator.connOn', connUi.status && connUi.status.on ? '1' : '0'); connPoll(); } show(); }]);
         if (st.on) {
           row('Add It in Claude, Once', 'Copy the address, then in Claude open Settings, Connectors, Add custom connector. Name it \u201cChief of Staff app\u201d, paste the address and choose no sign-in. Keep the address to yourself: anyone who has it could put suggestions on your approval card (they could not read or change anything).', ['Copy the Address', async () => { try { await navigator.clipboard.writeText(st.url); toast('Copied. Paste it into Claude\u2019s Add custom connector box.'); } catch (e) { toast('Could not copy it.'); } }], ['Open Claude\u2019s Connectors', leave(() => go({ kind: 'page', url: 'https://claude.ai/settings/connectors' }))]);
-          row('If the Address Gets Out', 'Make a new one. The old address stops working at once, and you add the new one in Claude in its place.', ['New Address\u2026', async () => { if (!confirm('Make a new address? The one in Claude stops working until you replace it there.')) return; const r = await window.navigatorApp.connRotate(); if (!r || !r.ok) return toast((r && r.error) || 'The address could not be changed.'); connUi.status = await window.navigatorApp.connStatus(); try { await navigator.clipboard.writeText(r.url); toast('The new address is copied. Replace the connector in Claude with it.'); } catch (e) { /* copied from the row above */ } show(); }]);
+          row('If the Address Gets Out', 'Make a new one. The old address stops working at once, and you add the new one in Claude in its place.', ['New Address\u2026', async () => { if (!(await askOk('Make a new address? The one in Claude stops working until you replace it there.'))) return; const r = await window.navigatorApp.connRotate(); if (!r || !r.ok) return toast((r && r.error) || 'The address could not be changed.'); connUi.status = await window.navigatorApp.connStatus(); try { await navigator.clipboard.writeText(r.url); toast('The new address is copied. Replace the connector in Claude with it.'); } catch (e) { /* copied from the row above */ } show(); }]);
           row('Claude Asks Which Profile', connAskOn() ? 'On. When Claude is not sure which profile something is for, who an action is for, or who a reply goes to, it asks you in the chat with a short list to pick from. It does not ask about the profile while this app is in one. Only names are given to the relay: your profiles and your staff titles.' : 'Off. Claude does not ask, and the relay holds none of your profile or staff names. You choose on the card in this app.',
             [connAskOn() ? 'Turn Off' : 'Turn On', async () => { ls.set('claudeNavigator.connAsk', connAskOn() ? '0' : '1'); await connTellProfiles(true); show(); }]);
           row('A Panel in the Claude Chat', ls.get('claudeNavigator.connPanel') !== '0' ? 'On. When Claude hands something over, the chat shows it in a small panel. You open or dismiss each item from there, and nothing pops up over the chat. It also waits under From Claude.' : 'Off. Claude just says that it is waiting, and this app shows it to you in a window.',
@@ -18652,14 +18684,14 @@ body { width: max-content !important; min-width: 0 !important; }
       },
       folders: row => {
         if (isApp) {
-          row('Keep Folders on This Mac', fsState.enabled ? 'On. Your folders are real folders in Documents.' : 'Off.', [fsState.enabled ? 'Turn Off' : 'Turn On\u2026', () => { if (fsState.enabled) { if (confirm('Stop keeping your folders on disk? The folders and files already there stay where they are.')) disableFolderSync(); } else enableFolderSync(); setTimeout(show, 400); }]);
+          row('Keep Folders on This Mac', fsState.enabled ? 'On. Your folders are real folders in Documents.' : 'Off.', [fsState.enabled ? 'Turn Off' : 'Turn On\u2026', async () => { if (fsState.enabled) { if ((await askOk('Stop keeping your folders on disk? The folders and files already there stay where they are.'))) disableFolderSync(); } else enableFolderSync(); setTimeout(show, 400); }]);
           row('Folder Location', '', ...(fsState.enabled ? [[isMac ? 'Show in Finder' : 'Show in File Explorer', () => window.navigatorApp.fsReveal('')]] : []), ['Change\u2026', async () => { const root = await window.navigatorApp.fsChooseRoot(); if (root) enableFolderSync(root); }]);
           row('Automatic Backups', 'Go back to your folders as they were on an earlier day.', ['Restore\u2026', (e, b) => { const r0 = b.getBoundingClientRect(); showBackupMenu(r0.left, r0.bottom + 4); }]);
         }
         row('Back Up to a File', '', ['Back Up\u2026', () => exportTree()]);
         row('Restore from a File', '', ['Choose a File\u2026', leave(() => $('importFile').click())]);
         if (isApp && goneLinks().length) row('Chats Deleted in Claude', `${goneLinks().length} still in your folders.`, ['Remove Them\u2026', () => { goneRemove(); show(); }]);
-        row('Example Folders', 'Replace your folders with the example set. You can undo this.', ['Reset\u2026', () => { if (!confirm(fsState.enabled ? 'Replace all your folders in the app with the example set? Your folders and files on this Mac are not touched, and will show up again here. You can undo this.' : 'Replace all your folders with the example set? You can undo this.')) return; snap(); state.tree = seed(); ls.set(FS_TRASH, '[]'); fsState.pullAfter = true; commit(); d.close(); }, 'danger']);
+        row('Example Folders', 'Replace your folders with the example set. You can undo this.', ['Reset\u2026', async () => { if (!(await askOk(fsState.enabled ? 'Replace all your folders in the app with the example set? Your folders and files on this Mac are not touched, and will show up again here. You can undo this.' : 'Replace all your folders with the example set? You can undo this.'))) return; snap(); state.tree = seed(); ls.set(FS_TRASH, '[]'); fsState.pullAfter = true; commit(); d.close(); }, 'danger']);
       },
       account: row => {
         for (const a of ACCOUNT_LINKS) { if (a === '-') continue; row(a.label === 'Settings' ? 'Claude\u2019s Settings' : a.label, '', [a.confirm ? 'Log Out\u2026' : a.external ? 'Open \u2197' : 'Open', leave(() => openAccountLink(a)), a.confirm ? 'danger' : '']); }
@@ -20270,7 +20302,7 @@ body { width: max-content !important; min-width: 0 !important; }
     h('For the Chief of Staff chat');
     ln(dir ? `This, and an overview of the whole team (every staff member's role, work, skills and routines), is kept up to date in ${dir}/.chief-of-staff, and the Chief of Staff reads it.`
       : 'Turn on Keep Folders on This Mac (under Folders and Backup) so the Chief of Staff chat can read this.', []);
-    if (lines.length) ln('Start learning again from nothing.', [['Forget All', () => { if (!confirm('Forget everything your Chief of Staff has learned for this profile?')) return; const t = cosTeam(); if (t) { t.learn = { kinds: {}, folders: {}, notFolders: {}, since: Date.now() }; saveCos(); cosNotesSoon(); cosBotRender(); } }]]);
+    if (lines.length) ln('Start learning again from nothing.', [['Forget All', async () => { if (!(await askOk('Forget everything your Chief of Staff has learned for this profile?'))) return; const t = cosTeam(); if (t) { t.learn = { kinds: {}, folders: {}, notFolders: {}, since: Date.now() }; saveCos(); cosNotesSoon(); cosBotRender(); } }]]);
     list.appendChild(box);
   }
   // ----- The Chief of Staff's reference files (read by the chat) -----
@@ -20821,8 +20853,8 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     }
     return 'deleted';
   })()`;
-  function cosDeleteRoutine(n, r) {
-    if (!confirm(`Delete \u201c${r.name}\u201d? It is deleted here and in Claude.`)) return;
+  async function cosDeleteRoutine(n, r) {
+    if (!(await askOk(`Delete \u201c${r.name}\u201d? It is deleted here and in Claude.`))) return;
     cosChange(() => { n.routines = cosRoutines(n).filter(x => x !== r); }, `Deleted \u201c${r.name}\u201d`);
     if (!r.link || !/claude\.ai/.test(r.link.url || '') || r.missing) return;
     if (r.fromProject || !/\/(routines?|scheduled|tasks?)\//.test(pathOf(r.link.url) || '')) {
@@ -21148,9 +21180,9 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       sampleArtifactUrls: (lib.artifacts || []).slice(0, 3).map(x => x.url), lastRefresh: lib.diag || null, recentPages: state.navTrail || [] };
     navigator.clipboard.writeText(JSON.stringify(report, null, 2)).then(() => toast('Diagnostics copied'));
   }
-  function goneRemove() {
+  async function goneRemove() {
     const ids = goneLinks().map(n => n.id);
-    if (!ids.length || !confirm(`Remove ${ids.length} chat${ids.length === 1 ? '' : 's'} that ${ids.length === 1 ? 'was' : 'were'} deleted in Claude from your folders? Anything attached to them stays in the folder. You can undo this.`)) return;
+    if (!ids.length || !(await askOk(`Remove ${ids.length} chat${ids.length === 1 ? '' : 's'} that ${ids.length === 1 ? 'was' : 'were'} deleted in Claude from your folders? Anything attached to them stays in the folder. You can undo this.`))) return;
     snap();
     for (const id of ids) { const l = locate(id); if (!l) continue; queueTrash([l.node]); l.list.splice(l.index, 1, ...((l.node.children || []).filter(c => c.type !== 'link' || !goneFromClaude(c)))); }
     commit();
@@ -21227,7 +21259,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     const label = n => new Date(n.replace('.json', 'T12:00:00')).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
     showMenu(x, y, [
       ...(list.length ? list.slice(0, 30).map(b => ({ label: label(b.name), run: async () => {
-        if (!confirm(`Restore your folders as they were on ${label(b.name)}? What you have now is replaced, and you can undo this.${fsState.enabled ? ' Files on this Mac are not touched.' : ''}`)) return;
+        if (!(await askOk(`Restore your folders as they were on ${label(b.name)}? What you have now is replaced, and you can undo this.${fsState.enabled ? ' Files on this Mac are not touched.' : ''}`))) return;
         const text = await window.navigatorApp.backupRead(b.name);
         if (!text) return toast('That backup could not be read');
         try { restoreFromData(JSON.parse(text), label(b.name)); } catch (e) { alert('Could not restore: ' + e.message); }
@@ -22077,12 +22109,12 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
       toast(`Created the ${name} profile`, true);
     }
   });
-  $('profileDelete').addEventListener('click', () => {
+  $('profileDelete').addEventListener('click', async () => {
     const p = pf.editing;
     if (!p) return;
     let c = 0;
     walk(p.children, () => c++);
-    if (!confirm(`Delete the \u201c${p.name}\u201d profile${c ? ` and the ${c} item${c === 1 ? '' : 's'} in it` : ''}? You can undo this.`)) return;
+    if (!(await askOk(`Delete the \u201c${p.name}\u201d profile${c ? ` and the ${c} item${c === 1 ? '' : 's'} in it` : ''}? You can undo this.`))) return;
     pdlg.close();
     snap();
     const l = locate(p.id);
