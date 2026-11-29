@@ -25,8 +25,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     }
     // Tapping one: the note's own id is kept so the page can open that conversation, not just the app.
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        let id = r.notification.request.content.userInfo["note"] as? String ?? ""
+        let info = r.notification.request.content.userInfo
+        let id = info["note"] as? String ?? ""
         if !id.isEmpty { UserDefaults.standard.set(id, forKey: "pushOpened") }
+        // His Mac may not have collected the note yet, and these words are then the only copy on this phone.
+        UserDefaults.standard.set(info["t"] as? String ?? r.notification.request.content.title, forKey: "pushOpenedTitle")
+        UserDefaults.standard.set(info["b"] as? String ?? r.notification.request.content.body, forKey: "pushOpenedBody")
         NotificationCenter.default.post(name: .pushOpen, object: id)
         done()
     }
@@ -201,8 +205,10 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         let token = UserDefaults.standard.string(forKey: "pushToken") ?? ""
         let asked = UserDefaults.standard.string(forKey: "pushAsked") ?? ""
         let opened = UserDefaults.standard.string(forKey: "pushOpened") ?? ""
-        if !opened.isEmpty { UserDefaults.standard.set("", forKey: "pushOpened") }
-        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked, "why": UserDefaults.standard.string(forKey: "pushError") ?? "", "folder": folderURL() != nil, "open": opened]
+        let openedTitle = UserDefaults.standard.string(forKey: "pushOpenedTitle") ?? ""
+        let openedBody = UserDefaults.standard.string(forKey: "pushOpenedBody") ?? ""
+        if !opened.isEmpty { UserDefaults.standard.set("", forKey: "pushOpened"); UserDefaults.standard.set("", forKey: "pushOpenedTitle"); UserDefaults.standard.set("", forKey: "pushOpenedBody") }
+        let payload: [String: Any] = ["on": !token.isEmpty, "asked": asked, "why": UserDefaults.standard.string(forKey: "pushError") ?? "", "folder": folderURL() != nil, "open": opened, "openTitle": openedTitle, "openBody": openedBody]
         guard let data = try? JSONSerialization.data(withJSONObject: payload), let text = String(data: data, encoding: .utf8) else { return }
         ui.evaluateJavaScript("window.phonePush && window.phonePush(\(text))", completionHandler: nil)
     }

@@ -20480,7 +20480,9 @@ body { width: max-content !important; min-width: 0 !important; }
     try { if (botAdvice.items && botAdvice.key === p.id + '|' + new Date().toDateString()) doc.advice = { at: botAdvice.at, items: botAdvice.items.slice(0, 3).map(i => ({ title: i.title, why: i.why })) }; } catch (e) { /* none today */ }
     if (active) { doc.today = botSuggestions().slice(0, 20).map(sg => ({ type: sg.type, kind: sg.kind, text: sg.text, name: sg.name || '' })); doc.todayAt = Date.now(); }
     // What his routines have told him and he has not read: the phone shows these at the top, as the Mac does.
-    try { if (active) doc.notes = cosNotes.filter(x => !x.read).slice(-5).map(x => ({ id: x.id, at: x.at || 0, heading: String(x.heading || '').slice(0, 200), what: String(x.what || '').slice(0, 4000), from: x.from || '', routine: x.routine || '', link: x.link || '', needs: !!x.needs })); } catch (e) { /* none */ }
+    // A routine's note belongs to the Mac, not to one profile: nothing in it says which. Publishing it only
+    // for the profile the Mac happened to be showing meant the push arrived and the note was nowhere.
+    try { doc.notes = cosNotes.filter(x => !x.read).slice(-5).map(x => ({ id: x.id, at: x.at || 0, heading: String(x.heading || '').slice(0, 200), what: String(x.what || '').slice(0, 4000), from: x.from || '', routine: x.routine || '', link: x.link || '', needs: !!x.needs })); } catch (e) { /* none */ }
     return doc;
   }
   // What was done on the phone comes back here: each change is applied once.

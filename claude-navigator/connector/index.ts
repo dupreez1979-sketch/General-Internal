@@ -36,7 +36,7 @@ async function pushNote(sHash: string, title: string, body: string, noteId = "")
     if (!Array.isArray(rows) || !rows.length) return "no phone of his is registered, so nothing reached his phone";
     const jwt = await apnsToken(); if (!jwt) return "the key for his phone is missing or wrong";
     let sent = 0, last = 0;
-    const payload = JSON.stringify({ aps: { alert: { title: title.slice(0, 120), body: body.slice(0, 300) }, sound: "default", "interruption-level": "active" }, from: "routine", note: noteId });
+    const payload = JSON.stringify({ aps: { alert: { title: title.slice(0, 120), body: body.slice(0, 300) }, sound: "default", "interruption-level": "active" }, from: "routine", note: noteId, t: title.slice(0, 120), b: body.slice(0, 300) });
     for (const row of rows) {
       const r = await fetch(`https://api.push.apple.com/3/device/${row.token}`, { method: "POST", headers: { authorization: `bearer ${jwt}`, "apns-topic": APNS.topic(), "apns-push-type": "alert", "apns-priority": "10" }, body: payload });
       last = r.status;
@@ -510,7 +510,7 @@ async function mcp(req: Request, secret: string) {
         const link = String(a.link || "").trim().slice(0, 500);
         const note = { heading, what, from: String(a.from || "").trim().slice(0, 120), routine: String(a.routine || "").trim().slice(0, 160), link: /^https:\/\/claude\.ai\//.test(link) ? link : "", needs_you: a.needs_you === true };
         const sealed = await seal(box[0].pub, JSON.stringify({ at: Date.now(), note }));
-        await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 2 * 864e5).toISOString()}`, { method: "DELETE" });
+        await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 14 * 864e5).toISOString()}`, { method: "DELETE" });
         const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });
         if (!r.ok) return ok({ content: [{ type: "text", text: "It could not be passed to his app just now. Try again in a moment." }], isError: true });
         // The row's own id is the id his app gives the note, so sending it with the push lets a tap open that
