@@ -9380,7 +9380,10 @@
   }
   const connOnFlag = () => ls.get('claudeNavigator.connOn') === '1';
   const staffSkillsOnly = n => staffSkillNames(n).slice().sort().join('|');
-  const staffSkillSig = n => staffSkillsOnly(n) + (connOnFlag() ? '|+app skill' : '') + '|+top folder';          // (what their project instructions were written from)
+  // What their project instructions were written from. Every line the app writes has to leave a mark here,
+  // or the app cannot tell you the instructions in Claude are out of date. +notes is the routine reporting
+  // line; +asst is the profile's assistant email rule, which differs per profile and changes with it.
+  const staffSkillSig = n => { const p = activeProfile(); return staffSkillsOnly(n) + (connOnFlag() ? '|+app skill' : '') + '|+top folder' + (connOnFlag() ? '|+notes' : '') + (asstOf(p) ? `|+asst:${asstOf(p).from}>${asstOf(p).to}` : '|+asst:none'); };
   // ----- The assistant's email address, per profile -----
   // Email is the one thing the app never does for me: everything it writes is a draft I press Send on.
   // The single exception I have allowed is a routine writing to me and nobody else, sent with Resend from
@@ -9836,11 +9839,14 @@
       setup = document.createElement('div');
       setup.className = 'cos-setup';
       setup.innerHTML = `<span class="ic">${small('skill', KIND_COLOUR.skill || 'currentColor')}</span><div class="tx"><b></b><span></span></div><div class="bt"></div>`;
-      const was = String(n.instructionsSkills || ''), appOnly = staffSkillsOnly(n) === was.replace(/\|\+top folder$/, '').replace(/\|\+app (?:connector|skill)$/, '');          // (their skills are the same: the app's own lines changed)
-      const folderOnly = appOnly && !/\|\+top folder$/.test(was) && /\|\+app skill/.test(was) === connOnFlag();
-      setup.querySelector('b').textContent = folderOnly ? `Update ${n.name}’s instructions` : appOnly ? (/\|\+app connector/.test(was) && connOnFlag() ? `Shorten ${n.name}\u2019s instructions` : `Tell ${n.name} to use the app connector`) : `Tell Claude about ${n.name}’s skills`;
+      const was = String(n.instructionsSkills || ''), bare = x => String(x).replace(/\|\+(?:top folder|app (?:connector|skill)|notes|asst:[^|]*)/g, ''), appOnly = bare(staffSkillSig(n)) === bare(was);          // (their skills are the same: the app's own lines changed)
+      const folderOnly = appOnly && !/\|\+top folder/.test(was) && /\|\+app skill/.test(was) === connOnFlag();
+      // The newest lines: where a routine reports, and whether a routine of theirs may email him.
+      const notesNew = appOnly && connOnFlag() && !/\|\+notes/.test(was);
+      const asstNew = appOnly && !notesNew && !/\|\+asst:/.test(was) === false && was.replace(/^.*\|\+asst:/, '') !== staffSkillSig(n).replace(/^.*\|\+asst:/, '');
+      setup.querySelector('b').textContent = notesNew ? `Tell ${n.name} where to report` : asstNew ? `Update ${n.name}\u2019s email rule` : folderOnly ? `Update ${n.name}’s instructions` : appOnly ? (/\|\+app connector/.test(was) && connOnFlag() ? `Shorten ${n.name}\u2019s instructions` : `Tell ${n.name} to use the app connector`) : `Tell Claude about ${n.name}’s skills`;
       const names = staffSkillNames(n);
-      setup.querySelector('.tx span').textContent = folderOnly ? `So Claude asks for your top folder on this Mac and can read files saved for any staff member, including attachments handed over from Mail.` : appOnly ? (connOnFlag() ? (/\|\+app connector/.test(was) ? `A shorter version: the connector now carries its own instructions, so their project only needs one line about it.` : `Update their project instructions so that calendar entries, emails and meetings come to this app for you to approve, and never go straight through Outlook.`) : `The app connector is off. Update their project instructions so Claude stops trying to use it.`) : names.length
+      setup.querySelector('.tx span').textContent = notesNew ? `So a routine of theirs reports into this app, at the top of your Chief of Staff panel and on your phone, instead of through Claude\u2019s own notifications or an email.` : asstNew ? `So they know which address a routine of theirs may send from, and the one address it may write to.` : folderOnly ? `So Claude asks for your top folder on this Mac and can read files saved for any staff member, including attachments handed over from Mail.` : appOnly ? (connOnFlag() ? (/\|\+app connector/.test(was) ? `A shorter version: the connector now carries its own instructions, so their project only needs one line about it.` : `Update their project instructions so that calendar entries, emails and meetings come to this app for you to approve, and never go straight through Outlook.`) : `The app connector is off. Update their project instructions so Claude stops trying to use it.`) : names.length
         ? `Claude only knows which skills ${n.name} uses from their project instructions. Update them to include ${names.length === 1 ? `“${names[0]}”` : `their ${names.length} skills`}.`
         : `${n.name} no longer has skills here. Update their project instructions so Claude stops using the old ones.`;
       const b1 = document.createElement('button'); b1.className = 'btn-primary'; b1.textContent = 'Update Instructions';
