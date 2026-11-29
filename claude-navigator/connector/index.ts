@@ -506,7 +506,8 @@ async function mcp(req: Request, secret: string) {
         await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 2 * 864e5).toISOString()}`, { method: "DELETE" });
         const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });
         if (!r.ok) return ok({ content: [{ type: "text", text: "It could not be passed to his app just now. Try again in a moment." }], isError: true });
-        await pushNote(sHash, note.from ? `${note.from}: ${note.routine || "a routine"}` : (note.routine || "A routine"), heading);
+        // The useful thing is the title, who it came from is the line under it: the same way round as his app.
+        await pushNote(sHash, heading, [note.from, note.routine].filter(Boolean).join(" \u00b7 ") || "From a routine");
         return ok({ content: [{ type: "text", text: "Told him in his Chief of Staff app. It is at the top of his panel, marked as coming from a routine, and he can open it there and carry on talking to you. Do not also email him about this, and do not say he has read it." }] });
       }
       // A small question for his Mac. It is left for the app to collect, and this call waits (up to about 25 seconds)

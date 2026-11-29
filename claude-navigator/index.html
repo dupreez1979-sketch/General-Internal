@@ -19261,7 +19261,9 @@ body { width: max-content !important; min-width: 0 !important; }
   function rnoteTell(n) {
     try {
       const who = n.from || 'A routine';
-      notify('routine', n.id, `${who}: ${n.routine || 'a routine'}`, n.heading, () => rnoteOpen(n.id));
+      // The useful thing first, who it came from underneath: on a banner the title is what you read, and the
+      // machinery is not the point. The same way round as the card inside the app.
+      notify('routine', n.id, n.heading || `${who} has something`, [who, n.routine].filter(Boolean).join(' \u00b7 '), () => rnoteOpen(n.id));
     } catch (e) { /* the panel still has it */ }
   }
   function rnoteOpen(id) {
