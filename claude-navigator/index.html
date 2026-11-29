@@ -1782,12 +1782,31 @@
   .cos-rbar .seg .tb.on { background: var(--win); box-shadow: 0 0 0 1px var(--line); }
   [data-rname][hidden] { display: none !important; }
   .rcard .rwhere { margin: var(--sp-1) 0 0; font-size: var(--fs-micro); color: var(--muted); }
-  /* A routine that went looking for you reads differently from anything that merely arrived. */
-  .brow.from-routine { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: var(--r-card); }
-  .brow.from-routine:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-  .brow.from-routine .go { color: var(--accent-ink); font-weight: var(--fw-bold); }
-  .brow.from-routine .ic.routine { color: var(--accent-ink); }
-  .note-dlg .note-body { max-height: 46vh; overflow: auto; white-space: pre-wrap; line-height: 1.5; }
+  /* A routine that went looking for you. Not a row: a message from the person whose routine it is, in their
+     colour, with their name on it. The one thing in the panel that is shaped like this. */
+  .rnote-card { display: grid; grid-template-columns: 34px 1fr auto; gap: var(--sp-2h); align-items: start;
+    width: 100%; text-align: left; font: inherit; cursor: pointer;
+    background: var(--win); color: var(--text); border: 1px solid var(--line); border-left: 4px solid var(--who);
+    border-radius: var(--r-card); box-shadow: var(--e-raise); padding: var(--sp-2h) var(--sp-3); margin-bottom: var(--sp-2); }
+  .rnote-card:hover { background: color-mix(in srgb, var(--who) 6%, var(--win)); box-shadow: var(--e-float); }
+  .rnote-card .av { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    background: var(--who); color: #fff; font-weight: var(--fw-bold); font-size: var(--fs-body); letter-spacing: .02em; }
+  .rnote-card .bd { min-width: 0; display: grid; gap: 2px; }
+  .rnote-card .from { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .07em; color: var(--who);
+    font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rnote-card b { font-size: var(--fs-headline); font-weight: var(--fw-medium); line-height: 1.35; }
+  .rnote-card .go { align-self: center; flex: none; font-size: var(--fs-body); font-weight: var(--fw-bold); color: #fff;
+    background: var(--who); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-2h); }
+  /* The note itself: the person first, then what they said, in their colour. */
+  .note-dlg { border-radius: var(--r-sheet); box-shadow: var(--e-sheet); border-top: 4px solid var(--who); }
+  .note-dlg .rn-head { display: grid; grid-template-columns: 44px 1fr; gap: var(--sp-3); align-items: start; margin-bottom: var(--sp-3); }
+  .note-dlg .rn-head .av { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+    background: var(--who); color: #fff; font-weight: var(--fw-bold); font-size: var(--fs-headline); letter-spacing: .02em; }
+  .note-dlg .rn-head .from { display: block; font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .07em;
+    color: var(--who); font-weight: var(--fw-bold); margin-bottom: 3px; }
+  .note-dlg .rn-head b { font-size: var(--fs-title); font-weight: var(--fw-bold); line-height: 1.3; display: block; }
+  .note-dlg .note-body { max-height: 46vh; overflow: auto; white-space: pre-wrap; line-height: 1.6; font-size: var(--fs-reading);
+    padding: var(--sp-3) var(--sp-3h); background: color-mix(in srgb, var(--who) 5%, var(--field)); border-radius: var(--r-card); }
   .bot-ctx-x { margin-left: auto; border: 0; background: none; color: inherit; opacity: .55; cursor: pointer; padding: 0 var(--sp-h); display: grid; place-items: center; }
   .bot-ctx-x:hover { opacity: 1; }
   .cos-cal { padding: var(--sp-2h) var(--sp-3h) 0; display: grid; gap: var(--sp-2); }
@@ -8635,7 +8654,7 @@
       e.innerHTML = '<b>Whose team today?</b><span>Each profile has its own Chief of Staff and team.</span><div class="pcards"></div>';
       for (const pr of profiles()) {
         const tm = cos.teams[pr.id], st = tm ? tm.nodes.filter(n => n.kind === 'staff') : [];
-        let open = 0; try { for (const n of st) { const fo = n.folderId && nodeOf(n.folderId); if (fo) open += workItems(fo).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id)).length; } } catch (er) { /* a team still being set up */ }
+        let open = 0; try { for (const n of st) open += openWork(n.folderId && nodeOf(n.folderId)).length; } catch (er) { /* a team still being set up */ }
         const b = document.createElement('button'); b.className = 'pcard'; b.style.setProperty('--pc', pr.color || '#6B7C93');
         b.innerHTML = '<span class="top"><span class="faces"></span></span><span class="nm"></span><span class="meta"></span><span class="go">Open the team →</span>';
         const faces = b.querySelector('.faces');
@@ -8875,6 +8894,10 @@
   // A document, deck, design, dashboard or other artifact that came out of that work is an output, not an
   // action. It belongs in the folder and on the Outputs list, never on anyone's list of things to do.
   const isOutputItem = x => !!x && x.type === 'link' && ARTIFACTY.has(kindOf(x));
+  // What a staff member still has to do. Not what their work produced, which lives in Working files, not
+  // their skills and not their Archive. Every list of open work goes through here, so none of them can
+  // quietly come to mean something different from the others.
+  const openWork = f => (f ? workItems(f).filter(x => !x.done && x.type === 'link' && !inSkills(x.id) && !inArchive(x.id) && !inWorks(x.id) && !isOutputItem(x)) : []);
   const workItems = f => { const out = []; const w = l => (l || []).forEach(x => { if (x.type === 'folder') w(x.children); else if (x.type !== 'file') out.push(x); }); if (f) w(f.children); return out; };
   // Each person's Work folder (and Skills folder) has an Archive at its top. An "Archived" folder from an
   // earlier version becomes it.
@@ -9897,7 +9920,7 @@
       if (k === 'dashboard') b.addEventListener('contextmenu', e => { e.preventDefault(); cosDashMenu(e.clientX, e.clientY, n); });
       if (k === 'whiteboard') b.addEventListener('contextmenu', e => { e.preventDefault(); cosBoardMenu(e.clientX, e.clientY, n); });
       const sk = skillsFolder(n);
-      const cnt = k === 'dashboard' || k === 'whiteboard' ? 0 : k === 'work' ? workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id) && !inWorks(x.id) && !isOutputItem(x)).length : k === 'skills' ? workItems(sk).filter(x => !inArchive(x.id)).length : k === 'designs' ? 0 : k === 'meetings' ? (gran.on ? granOpenCount(activeProfile()) : 0) : cosRoutines(n).filter(r => !r.paused).length;
+      const cnt = k === 'dashboard' || k === 'whiteboard' ? 0 : k === 'work' ? openWork(f).length : k === 'skills' ? workItems(sk).filter(x => !inArchive(x.id)).length : k === 'designs' ? 0 : k === 'meetings' ? (gran.on ? granOpenCount(activeProfile()) : 0) : cosRoutines(n).filter(r => !r.paused).length;
       if (cnt) { const c = document.createElement('span'); c.className = 'n'; c.textContent = cnt; b.appendChild(c); }
       b.addEventListener('click', () => { cosUi.tab = k; cosUi.adding = false; cosUi.setupFor = null; cosUi.toFolder = true; renderCos(); });
       tabs.appendChild(b);
@@ -10062,7 +10085,7 @@
     try { paintEdges(); } catch (e) { /* starting up */ }
     if (!on) return;
     const f = staffFolder(n);
-    const items = workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id) && !inWorks(x.id) && !isOutputItem(x));
+    const items = openWork(f);
     const upd = libUpdatedIndex();
     const sortBy = cosUi.actSort || 'added';
     const key = x => sortBy === 'name' ? (x.name || '').toLowerCase() : sortBy === 'edited' ? -toTime(editedOf(x, upd)) || -(x.added || 0) : -(x.added || 0);
@@ -10187,10 +10210,19 @@
   // Outputs sitting among the work (they were lifted out of their chat when sub-items went away) move into
   // Working files. A design system stays where it is: it is reference, not something the work produced.
   function tidyWorks() {
-    const staffFolders = [];
-    try { walk(rootList(), n => { if (n.type === 'folder' && n.staffId) staffFolders.push(n); }); } catch (e) { return 0; }
+    // A staff folder is found two ways, and older ones only have the second: a staffId written on the folder,
+    // or the team's own folderId pointing at it. Looking for the first alone missed every folder made before
+    // that property existed, which was most of them.
+    const staffFolders = new Map();
+    try {
+      walk(rootList(), n => { if (n.type === 'folder' && n.staffId) staffFolders.set(n.id, n); });
+      for (const t of Object.values((typeof cos !== 'undefined' && cos.teams) || {})) for (const n of (t.nodes || [])) {
+        const f = n.folderId && nodeOf(n.folderId);
+        if (f && f.type === 'folder') staffFolders.set(f.id, f);
+      }
+    } catch (e) { return 0; }
     let moved = 0;
-    for (const f of staffFolders) {
+    for (const f of staffFolders.values()) {
       const loose = (f.children || []).filter(x => x.type === 'link' && isOutputItem(x) && kindOf(x) !== 'designsystem');
       if (!loose.length) continue;
       const w = worksFolder(f); if (!w) continue;
@@ -16601,7 +16633,7 @@ body { width: max-content !important; min-width: 0 !important; }
     };
     fillWho();
     f('team').addEventListener('change', () => { p = all.find(pr => pr.id === f('team').value) || p; staff = staffIn(p); fillWho(); });
-    const openOf = n => { const fo = n.folderId && nodeOf(n.folderId); return fo ? workItems(fo).filter(x => !x.done && x.type === 'link' && x.url && !inSkills(x.id) && !inArchive(x.id)) : []; };
+    const openOf = n => openWork(n.folderId && nodeOf(n.folderId)).filter(x => x.url);
     const sync = () => {
       const n = staff.find(x => x.id === f('who').value), list = n ? openOf(n) : [];
       d.querySelector('[data-x="ok"]').disabled = !n;
@@ -17835,7 +17867,7 @@ body { width: max-content !important; min-width: 0 !important; }
       for (const pr of profiles()) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = pr.name; b.addEventListener('click', () => { setProfile(pr.id); sideCosRender(); }); e.appendChild(b); }
       return el.appendChild(e);
     }
-    const openOf = n => { const f = n.folderId && nodeOf(n.folderId); return f ? workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id)) : []; };
+    const openOf = n => openWork(n.folderId && nodeOf(n.folderId));
     const n = sideCos.staff && cosNode(t, sideCos.staff);
     if (!n) {
       sideCos.staff = null;
@@ -18152,7 +18184,7 @@ body { width: max-content !important; min-width: 0 !important; }
     const open = [];
     for (const s of t.nodes.filter(x => x.kind === 'staff')) {
       const f = s.folderId && nodeOf(s.folderId);
-      if (f) workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id)).forEach(x => open.push({ x, s }));
+      openWork(f).forEach(x => open.push({ x, s }));
     }
     for (let i = 0; i < open.length && out.length < 30; i++) for (let j = i + 1; j < open.length; j++) {
       const a = open[i], b = open[j];
@@ -19235,10 +19267,14 @@ body { width: max-content !important; min-width: 0 !important; }
   function rnoteOpen(id) {
     const n = cosNotes.find(x => x.id === id); if (!n) return;
     if (!n.read) { n.read = true; rnoteSave(); try { dockRender(); } catch (e) { /* no dock */ } }
-    const d = mailDlg('granola-dlg note-dlg', '<h2></h2><p class="hint"></p><div class="pre-out note-body"></div><div class="dlg-actions"><button class="btn" data-x="gone">Nothing Needed</button><span class="dlg-spacer"></span><button class="btn" data-x="task">Open the Routine</button><button class="btn-primary" data-x="talk">Talk About This</button></div>');
-    d.style.width = 'min(720px, 92vw)';
-    d.querySelector('h2').textContent = n.heading || 'From a routine';
-    d.querySelector('.hint').textContent = [n.from || '', n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? new Date(n.at).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''].filter(Boolean).join(' \u00b7 ');
+    const t0 = cosTeam(), st0 = t0 && (t0.nodes || []).find(z => z.kind === 'staff' && z.name === n.from);
+    const col = (st0 && st0.color) || 'var(--accent)';
+    const d = mailDlg('granola-dlg note-dlg', '<div class="rn-head"><span class="av"></span><div><span class="from"></span><b></b></div></div><div class="note-body"></div><div class="dlg-actions"><button class="btn" data-x="gone">Nothing Needed</button><span class="dlg-spacer"></span><button class="btn" data-x="task">Open the Routine</button><button class="btn-primary" data-x="talk">Talk About This</button></div>');
+    d.style.width = 'min(640px, 92vw)';
+    d.style.setProperty('--who', col);
+    d.querySelector('.av').textContent = cosInitials({ name: n.from || 'R' });
+    d.querySelector('.rn-head .from').textContent = [n.from || 'A routine', n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? ago(n.at) : ''].filter(Boolean).join('  \u00b7  ');
+    d.querySelector('.rn-head b').textContent = n.heading || 'From a routine';
     d.querySelector('.note-body').textContent = n.what || '';
     d.querySelector('[data-x="task"]').hidden = !n.link;
     d.addEventListener('click', e => {
@@ -19759,7 +19795,7 @@ body { width: max-content !important; min-width: 0 !important; }
     // Giving a meeting action to someone moves it from the first list to the second. Both are ordinary lists, like
     // every other in the app: click a heading to sort, drag its edge to resize, and type to search.
     const view = ls.get('claudeNavigator.actView') === 'staff' ? 'staff' : 'meet', tm = cosTeam(p), people = tm ? tm.nodes.filter(x => x.kind === 'staff' && !x.chief) : [];
-    const held = []; for (const st of people) { const f = staffFolder(st, p); if (f) for (const x of workItems(f)) if (!x.done && !inSkills(x.id) && !inArchive(x.id)) held.push({ st, x }); }
+    const held = []; for (const st of people) for (const x of openWork(staffFolder(st, p))) held.push({ st, x });
     const top = document.createElement('div'); top.className = 'gma-top';
     { const seg = document.createElement('div'); seg.className = 'gma-seg';
       for (const [k, label] of [['meet', `From meetings${gran.on ? ' (' + granOpenCount(p) + ')' : ''}`], ['staff', `With staff (${held.length})`]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = view === k ? 'on' : ''; b.addEventListener('click', () => { ls.set('claudeNavigator.actView', k); renderCos(); }); seg.appendChild(b); }
@@ -20188,7 +20224,9 @@ body { width: max-content !important; min-width: 0 !important; }
       try { botAdvicePaint(list); } catch (e) { /* the lists below still show */ }
       for (const s of brief) {
         list.appendChild(Object.assign(document.createElement('div'), { className: 'bh', textContent: s.h }));
-        for (const i of s.items) { const r = document.createElement('button'); r.type = 'button'; r.className = 'brow' + (i.ic === 'routine' ? ' from-routine' : ''); r.innerHTML = '<span class="ic"></span><span class="tx"><b></b><span></span></span><span class="go"></span>'; r.querySelector('.ic').className = 'ic ' + i.ic; r.querySelector('.ic').innerHTML = ico({ cal: 'cal', warn: 'warn', mail: 'mail', ok: 'check', note: 'pencil', team: 'people', meet: 'wave', routine: 'clock' }[i.ic] || 'dotc');
+        for (const i of s.items) {
+          if (i.ic === 'routine') { list.appendChild(botRoutineCard(i)); continue; }
+          const r = document.createElement('button'); r.type = 'button'; r.className = 'brow'; r.innerHTML = '<span class="ic"></span><span class="tx"><b></b><span></span></span><span class="go"></span>'; r.querySelector('.ic').className = 'ic ' + i.ic; r.querySelector('.ic').innerHTML = ico({ cal: 'cal', warn: 'warn', mail: 'mail', ok: 'check', note: 'pencil', team: 'people', meet: 'wave' }[i.ic] || 'dotc');
           if (i.who) { const av = r.querySelector('.ic'); av.className = 'ic who'; av.textContent = cosInitials({ name: i.who.name }); if (i.who.color) { av.style.background = i.who.color; av.style.color = '#fff'; } }
           r.title = i.title + (i.sub ? '\n' + i.sub : ''); r.querySelector('b').textContent = i.title; r.querySelector('.tx span').textContent = i.sub || ''; r.querySelector('.go').textContent = i.go || ''; r.addEventListener('click', i.run); list.appendChild(r); }
       }
@@ -20199,6 +20237,22 @@ body { width: max-content !important; min-width: 0 !important; }
     if (botS.conv.length) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '‹ Today'; b.title = 'Back to today (the conversation stays in the chat)'; b.addEventListener('click', () => { for (const e of botS.conv) clearInterval(e.timer); botS.conv = []; try { speechSynthesis.cancel(); } catch (er) { /* no voice */ } cosBotRender(); }); foot.appendChild(b); }
     else if (botList.length) { foot.appendChild(Object.assign(document.createElement('span'), { textContent: `${botList.length} thing${botList.length === 1 ? '' : 's'} to tidy up` })); const b = document.createElement('button'); b.type = 'button'; b.textContent = botS.tidy ? 'Hide' : 'Tidy Up'; b.addEventListener('click', () => { botS.tidy = !botS.tidy; cosBotRender(); }); foot.appendChild(b); }
     if (botS.chat) botEnsureView();
+  }
+  // A routine reporting in. Everything else in the panel is a line in a list; this came to find you, so it
+  // reads as a message from the person whose routine it was: their colour, their name, what they ran, and
+  // what they want to say. Nothing else in the app looks like this.
+  function botRoutineCard(i) {
+    const c = document.createElement('button'); c.type = 'button'; c.className = 'rnote-card';
+    const col = (i.who && i.who.color) || 'var(--accent)';
+    c.style.setProperty('--who', col);
+    c.innerHTML = '<span class="av"></span><span class="bd"><span class="from"></span><b></b></span><span class="go"></span>';
+    c.querySelector('.av').textContent = cosInitials({ name: (i.who && i.who.name) || 'R' });
+    c.querySelector('.from').textContent = i.sub || '';
+    c.querySelector('b').textContent = i.title;
+    c.querySelector('.go').textContent = i.go || 'Read';
+    c.title = i.title + (i.sub ? '\n' + i.sub : '');
+    c.addEventListener('click', i.run);
+    return c;
   }
   function botCard(sg, cls) {
     const c = document.createElement('div');
@@ -20444,7 +20498,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       if (n.clara) L.push(`Has Clara (scheduling by email, from ${n.clara.from || 'address not set'})`);
       const f = n.folderId && nodeOf(n.folderId);
       if (f) {
-        const open = workItems(f).filter(x => !x.done && !inSkills(x.id) && !inArchive(x.id));
+        const open = openWork(f);
         const done = workItems(f).filter(x => x.done && !inSkills(x.id)).slice(-15);
         const sf = (f.children || []).find(x => x.skillsFolder);
         L.push(open.length ? 'Open work:' : 'Open work: none');
