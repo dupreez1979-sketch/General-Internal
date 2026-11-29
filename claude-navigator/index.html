@@ -516,7 +516,7 @@
   .bot-head .at { font-size: var(--fs-caption); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 11rem; }
   .bot-head .at.all { color: var(--caution-ink); font-weight: var(--fw-medium); }
   .bot-head .sp { flex: 1; }
-  .bot-chat { position: absolute; left: 0; right: 0; top: 43px; bottom: 0; display: flex; flex-direction: column; background: var(--win); visibility: hidden; pointer-events: none; z-index: 2; }
+  .bot-chat { position: absolute; left: -12000px; width: 980px; top: 43px; bottom: 0; display: flex; flex-direction: column; background: var(--win); visibility: hidden; pointer-events: none; z-index: 2; }
   #cosBot.open.chat-on .bot-chat { visibility: visible; pointer-events: auto; }
   .bot-chatbar { flex: none; display: flex; align-items: center; gap: var(--sp-2h); padding: var(--sp-1h) var(--sp-2h); border-bottom: 1px solid var(--line); font-size: var(--fs-caption); color: var(--muted); } .bot-chatbar button { font: inherit; font-size: var(--fs-caption); border: 0; background: none; color: var(--accent-ink); font-weight: var(--fw-bold); cursor: pointer; padding: var(--sp-h) var(--sp-1); }
   .bot-ctx { flex: none; display: flex; align-items: center; gap: var(--sp-1h); margin: var(--sp-2h) var(--sp-3) 0; padding: var(--sp-1h) var(--sp-2h); border-radius: var(--r-card); background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent-ink); font-size: var(--fs-caption); } .bot-ctx[hidden] { display: none; } .bot-ctx b { font-weight: var(--fw-bold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -18349,20 +18349,14 @@ body { width: max-content !important; min-width: 0 !important; }
       const t = cosTeam();
       if (t && /\/chat\//.test(pathOf(u) || '') && t.botChat !== u) { t.botChat = u; saveCos(); }
     };
-    botView.addEventListener('dom-ready', () => { botViewReady = true; host.querySelector('.bot-wait').hidden = true; note(); botFlush(); botFit(); if (botS.chat) botFocus(); });
-    try { new ResizeObserver(() => botFit()).observe(host); } catch (e) { /* it is sized on opening */ }
+    botView.addEventListener('dom-ready', () => { botViewReady = true; host.querySelector('.bot-wait').hidden = true; note(); botFlush(); if (botS.chat) botFocus(); });
     ['did-navigate', 'did-navigate-in-page'].forEach(ev => botView.addEventListener(ev, note));
     return botView;
   }
-  // Claude's own page will not lay out below about 960px, so in a panel narrower than that it ran off the
-  // right edge with no way to scroll to it. Zoomed to fit, it is readable at any width the panel can be.
-  function botFit() {
-    try {
-      const host = $('cosBot').querySelector('.bot-view'); if (!host || !botView) return;
-      const w = host.clientWidth; if (!w) return;
-      botView.setZoomFactor(Math.max(0.55, Math.min(1, w / 960)));
-    } catch (e) { /* it stays as it is */ }
-  }
+  // Claude's chat is driven here but never shown here. It is kept off to the side at a width Claude can lay
+  // out in, so the app can type into it, and Show the Chat takes you to the Claude pane, which is full width.
+  // Squeezing it into the panel needed a zoom, and Chromium keeps one zoom per site for the whole app, so
+  // that zoom also shrank every other Claude page, a new chat included.
   const botExec = code => { try { return botView && botViewReady ? botView.executeJavaScript(code) : Promise.reject(new Error('not ready')); } catch (e) { return Promise.reject(e); } };
   const botFocus = () => botExec(FOCUS_COMPOSER).catch(() => {});
   function botFlush() {
@@ -19595,7 +19589,7 @@ body { width: max-content !important; min-width: 0 !important; }
     if (!v) { e.a = 'Claude\u2019s chat opens in the desktop app.'; e.fail = true; return finish(); }
     const p = activeProfile(), first = botS.ruled !== v;
     const text = [first ? `I am asking you through the Chief of Staff panel in Claude Navigator. You are my Chief of Staff${p ? ' at ' + p.name : ''}. Keep answers short and plain. Emails and invitations are only ever drafts for me to check and send myself. Australian English, and no long dashes.\n\n${whoIAm(null, true)}\n\nWhere things are right now:\n${botNotes()}` : '', e.ctx ? `In front of me: ${e.ctx.text}` : '', e.ask].filter(Boolean).join('\n\n');
-    e.a = 'Asked in Claude\u2019s chat. The answer appears there, and Show the Chat below opens it.'; e.acts = []; e.noAct = true; e.busy = false;
+    e.a = 'Asked in Claude\u2019s chat. The answer appears there, and Show the Chat opens it in the Claude pane.'; e.acts = []; e.noAct = true; e.busy = false;
     cosBotRender();
     let tries = 0;
     const send = () => { let ready = true; try { v.getURL(); } catch (er) { ready = false; }
@@ -19696,7 +19690,7 @@ body { width: max-content !important; min-width: 0 !important; }
       if (e.src === 'granola') { (e.cites || []).forEach((id, i) => { const g = gran.list.find(x => x.id === id); lnk(g ? `\u25C9 ${g.title.slice(0, 28)}${g.title.length > 28 ? '\u2026' : ''}` : `Source ${i + 1}`, () => (g ? granMeetingDlg(g) : openExternal('https://notes.granola.ai/d/' + id))); }); lnk('Ask Claude instead', () => botAskNew(e.ask, { claude: true, label: e.q })); }
       if (e.src === 'api') { if (e.tier !== 'smart') lnk('Think harder', () => botAskNew(e.ask, { smart: true, label: e.q })); lnk('Ask in Claude\u2019s chat', () => botAskNew(e.ask, { claude: true, label: e.q })); }
       if (e.src === 'mac') lnk('Ask Claude to dig deeper', () => botAskNew(e.ask, { claude: true, label: e.q }));
-      if (e.src === 'chat') lnk('Show the Chat', () => { botS.chat = true; cosBotRender(); });
+      if (e.src === 'chat') lnk('Show the Chat', () => { const t0 = cosTeam(), u = t0 && t0.botChat; setApp('claude'); if (u) go({ kind: 'page', url: u }); });
       if (e.src === 'routine' && e.link) lnk('Open the Routine', () => { setApp('claude'); go({ kind: 'page', url: e.link }); });
       if (!e.fail && e.src !== 'chat') lnk('Read aloud', () => botSpeak(e.a.split('\n')[0]));
       host.appendChild(src);
