@@ -504,7 +504,8 @@
   body:not(.tb-customizing) #bar > #bRefreshLib, body:not(.tb-customizing) #bar > #splitBtn, body:not(.tb-customizing):not(.tb-page) #bar > #bNewChat { position: absolute; right: 250px; top: 12px; visibility: hidden; pointer-events: none; }
   #bar #bMore { display: inline-flex; } #bar > .search { order: 99995 !important; }
   .banner { flex: none; display: flex; align-items: center; gap: var(--sp-3); }
-  .banner b { font-weight: var(--fw-bold); white-space: nowrap; } .banner .d { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .banner b { font-weight: var(--fw-bold); white-space: nowrap; } .banner .d { color: var(--muted); flex: 1; min-width: 0; }
+  @media (max-width: 1100px) { .banner { flex-wrap: wrap; } .banner .d { flex-basis: 100%; order: 3; } }
   .banner .btn { flex: none; }
   .cos-cvwrap { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
   .cos-zoom { position: absolute; left: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 1px; padding: var(--sp-h); border-radius: var(--r-card); background: var(--win); border: 1px solid var(--line); box-shadow: var(--e-raise); }
@@ -2006,7 +2007,7 @@
   .cos-pick .faces i.more { background: var(--win); color: var(--text); }
   .cos-pick .pcard .nm { padding: 0 var(--sp-3h); font-size: var(--fs-title); font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cos-pick .pcard .meta { padding: 0 var(--sp-3h); font-size: var(--fs-caption); color: var(--muted); }
-  .cos-pick .pcard .go { padding: var(--sp-1h) var(--sp-3h) 0; font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--pc); opacity: 0; transition: opacity .16s; }
+  .cos-pick .pcard .go { padding: var(--sp-1h) var(--sp-3h) 0; font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--pc); opacity: .82; transition: opacity .16s; }
   .cos-pick .pcard:hover .go, .cos-pick .pcard:focus-visible .go { opacity: 1; }
   .cos-side-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); padding-left: calc(8px + var(--d, 0) * 14px); border-radius: var(--r-control); font-size: var(--fs-body); cursor: default; }
   .cos-side-row:hover { background: var(--hover); }
@@ -3822,7 +3823,9 @@
     const frag = document.createDocumentFragment();
     if (state.libSelectMode && items.length) frag.appendChild(folderActionBar());
 
-    if (isApp && !fsState.enabled && !fsState.asked && !state.query) frag.appendChild(folderSyncOffer());
+    // Not inside Chief of Staff: there it landed on every staff member you opened, stacked under the
+    // instructions warning and cut in half by the Open actions pane.
+    if (isApp && !fsState.enabled && !fsState.asked && !state.query && !document.body.classList.contains('cos-mode')) frag.appendChild(folderSyncOffer());
     if (!isApp && !state.query && !ls.get(BANNER_STORE)) {
       const b = document.createElement('div');
       b.className = 'banner';
@@ -4312,8 +4315,16 @@
     const n = chats.length;
     if (!asked && !(await askOk(`Delete ${n} chat${n === 1 ? '' : 's'} from Claude?\n\nThis deletes ${n === 1 ? 'it' : 'them'} from your Claude account for good, and removes ${n === 1 ? 'it' : 'them'} from your folders here. It cannot be undone.`))) return;
     if (!asked && n > 10 && !(await askOk(`Really delete all ${n} chats from your Claude account?`))) return;
-    toast(`Deleting ${n} chat${n === 1 ? '' : 's'} from Claude\u2026`);
-    const res = await window.navigatorApp.deleteChats(chats.map(x => ({ url: x.url, org: x.org || null })));
+    progress(`Deleting ${n} chat${n === 1 ? '' : 's'} from Claude\u2026`);
+    let res = null;
+    try {
+      res = await Promise.race([
+        window.navigatorApp.deleteChats(chats.map(x => ({ url: x.url, org: x.org || null }))),
+        new Promise(r => setTimeout(() => r(null), Math.min(120000, 20000 + n * 10000))),   // not signed in used to mean waiting for ever
+      ]);
+    } catch (e) { res = null; }
+    progress(null);
+    if (!res || !Array.isArray(res.deleted)) return toast('Nothing was deleted. Claude could not be reached, so your chats are as they were. Open Claude in the app, check you are signed in, and try again.', null, 'fail');
     const gone = new Set(res.deleted.map(normUrl));
     lib.chats = (lib.chats || []).filter(x => !gone.has(normUrl(x.url)));
     for (const k of gone) delete lib.related[k];
@@ -4324,7 +4335,7 @@
     libSel.clear();
     saveLib();
     commit();
-    if (res.failed.length) {
+    if ((res.failed || []).length) {
       const why = [...new Set(res.failed.map(f => f.status))].join(', ');
       toast(`Deleted ${res.deleted.length} of ${n}. ${res.failed.length} could not be deleted (${why}).`);
     } else toast(`Deleted ${res.deleted.length} chat${res.deleted.length === 1 ? '' : 's'} from Claude`);
@@ -16770,7 +16781,8 @@ body { width: max-content !important; min-width: 0 !important; }
       let tries = 0;
       const send = () => viewExec(SEND_PROMPT(prompt)).then(r => { if (r === 'none' && ++tries < 8) setTimeout(send, 1500); }).catch(() => { if (++tries < 8) setTimeout(send, 1500); });
       setTimeout(send, act ? 3500 : 1500);
-      toast(`Handed to ${n.name}${act ? `, on “${act.name}”` : ' as a new action'}${saved.length ? `. ${saved.length} ${saved.length === 1 ? 'file' : 'files'} saved in ${where}` : ''}.${moved ? ` You are now in ${p.name}.` : ''} Mail is one click away in the dock.`);
+      // Added to work that already exists, or a chat that does not exist yet. Only the first is an action now.
+      toast(`${act ? `Handed to ${n.name}, on “${act.name}”` : `Opening a chat for ${n.name}. It goes on their list as soon as Claude has it`}${saved.length ? `. ${saved.length} ${saved.length === 1 ? 'file' : 'files'} saved in ${where}` : ''}.${moved ? ` You are now in ${p.name}.` : ''} Mail is one click away in the dock.`);
     });
   }
 
