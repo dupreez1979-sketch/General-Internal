@@ -102,7 +102,6 @@
     if (showProfile) { const p = prof(); const b = el('button', 'prof'); const d = el('span', 'dot'); if (p && p.color) d.style.background = p.color; b.append(d, document.createTextNode((p ? p.name : 'Choose a profile') + ' ▾')); b.onclick = () => { ui.sheet = true; render(); }; t.append(b); }
     t.append(el('span', 'grow'));
     if (showProfile && team()) { const d = el('button', 'drivebtn', 'Drive'); d.onclick = () => driveStart(); t.append(d); }
-    const r = el('button', 'ibtn', '↻'); r.title = 'Refresh'; r.onclick = () => { send({ do: 'load' }); agendaLoad(true); }; t.append(r);
     const g = el('button', 'ibtn', '⚙'); g.title = 'Settings'; g.onclick = () => { ui.settings = true; send({ do: 'fastState' }); send({ do: 'voiceGet' }); render(); }; t.append(g);
     return t;
   }
@@ -238,18 +237,6 @@
   }
   // Your calendar for today and tomorrow, read straight from Microsoft when Home opens (no model, so it costs nothing).
   // Held in memory only, and read again every ten minutes or when you pull Refresh.
-  const agenda = { at: 0, days: [[], []], busy: false, err: '' };
-  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  function agendaLoad(force) {
-    if (!mailOn() || agenda.busy || (!force && Date.now() - agenda.at < 10 * 60e3)) return;
-    agenda.busy = true; let left = 2; const got = [[], []]; let err = '';
-    [0, 1].forEach(k => { const d = new Date(); d.setDate(d.getDate() + k); const id = 'cal' + k + newId();
-      const timer = setTimeout(() => { if (waits[id]) waits[id]({ text: '', error: 'no answer' }); }, 20000);
-      waits[id] = a => { clearTimeout(timer); delete waits[id]; const text = String((a && a.text) || '');
-        if (/could not be read|No email account/i.test(text) || (a && a.error)) err = (a && a.error) || text; else if (!/^Nothing is in the calendar/i.test(text)) got[k] = text.split('\n').map(l => { const f = l.split(' | '); const t = (f[0] || '').replace(/^[^,]*,\s*/, ''); return { time: /all day/i.test(t) ? 'All day' : t.replace(/\s*to\s*/, ' to '), title: f[1] || '', place: (f[2] || '').replace(/^at\s+/, '') }; }).filter(x => x.title);
-        if (--left === 0) { agenda.busy = false; agenda.at = Date.now(); agenda.days = got; agenda.err = err; if (!drive.on) render(); } };
-      if (!send({ do: 'mailRun', id, name: 'calendar', input: { from: ymd(d), to: ymd(d) } })) waits[id]({ error: 'not in this version' }); });
-  }
   window.driveMailRun = a => { if (a && waits[a.id]) waits[a.id](a); };
   // Being told when a routine has something. iOS gives one chance to ask, so it is asked once, the first time
   // this version opens, and never again. Saying no changes nothing else: the notes still wait in the app.
