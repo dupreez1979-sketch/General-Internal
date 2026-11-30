@@ -90,7 +90,8 @@
   const icon = { team: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9.5" y="3" width="5" height="5" rx="1.4"/><rect x="3" y="16" width="5" height="5" rx="1.4"/><rect x="16" y="16" width="5" height="5" rx="1.4"/><path d="M12 8v4M5.5 16v-4h13v4"/></svg>',
     actions: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.6 1.6L8.6 5M4 12.5l1.6 1.6 3-3.1M4.6 18.5h.01M12 6.5h8M12 12.5h8M12 18.5h8"/></svg>',
     today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>',
-    mic: '<svg class="mic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>' };
+    mic: '<svg class="mic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>',
+    up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>' };
 
   // Chatting happens in Claude, inside the app: the page slides up over this one.
   const chat = (url, title) => { if (!url) url = 'https://claude.ai/new'; if (!send({ do: 'chat', url, title: title || 'Claude' })) location.href = url; };
@@ -370,15 +371,22 @@
       ask('What is on today?', 'What is on today, and is there anything I should prepare for?');
       return repsRank(out).slice(0, 3);
     }
+    // The same as the Mac: two replies carry it on and the third always leads out, so a subject he has
+    // finished with never offers only ways deeper into it.
     if (home.conv.length) {
       const last = home.conv[home.conv.length - 1];
       if (last && !last.busy) {
-        for (const q of (last.sug || [])) ask(q, q);
-        ask('Who should pick this up?', 'Who on the team should pick this up, and what should they do?');
-        ask('What else needs me?', 'What else needs me today?');
-        add('Clear these answers', () => { home.conv = []; home.turns = []; render(); }, true);
+        const on = (last.sug || []).slice(0, 2);
+        for (const q of on) ask(q, q);
+        if (on.length < 2) ask('Who should pick this up?', 'Who on the team should pick this up, and what should they do?');
+        if (!on.length) ask('What else needs me?', 'What else needs me today, other than what we have just talked about?');
+        const h = new Date().getHours();
+        if (home.conv.length >= 3) add('Something else', () => { home.conv = []; home.turns = []; render(); }, true);
+        else if (h >= 15) add('What about tomorrow?', () => homeAsk('What is on tomorrow, and is there anything I should do today to be ready for it?'), true);
+        else add('What else is on today?', () => homeAsk('What else is on today that we have not talked about, across all my companies? Say which company each one is for.'), true);
       }
-      return repsRank(out).slice(0, 3);
+      // While the answer is still coming there are no replies at all, so there is no last one to keep.
+      return out.length ? repsRank(out).slice(0, 2).concat(out[out.length - 1]) : [];
     }
     const adv = advice(t);
     if (adv.length) ask(`More on “${String(adv[0].title).split(/\s+/).slice(0, 4).join(' ')}”`, `Tell me more about this and what you would do: ${adv[0].title}`);
@@ -462,9 +470,21 @@
     // and the box, at the bottom
     const bar = el('div', 'hask');
     const mic = el('button', 'hmic'); mic.innerHTML = icon.mic; mic.title = 'Talk to your Chief of Staff'; mic.onclick = () => { if (!team()) return; driveStart(); setTimeout(() => { if (drive.on && drive.state === 'idle') driveListen(8); }, 700); };
+    // The box is a form with one field, which is what makes the phone keyboard's own go key send it. Relying
+    // on a keydown alone worked with a keyboard plugged in and not with the one on the screen. The arrow
+    // beside it does the same thing, so there is always a button in the app to press.
+    const form = el('form', 'hform');
     const inp = el('input', 'hin'); inp.type = 'text'; inp.placeholder = 'Ask, or tell me something…'; inp.value = home.draft || ''; inp.enterKeyHint = 'send'; inp.autocapitalize = 'sentences';
-    inp.oninput = () => { home.draft = inp.value; }; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const v = inp.value; inp.value = ''; inp.blur(); homeAsk(v); } };
-    bar.append(mic, inp);
+    inp.autocomplete = 'off'; inp.autocorrect = 'on'; inp.name = 'ask';
+    const go = el('button', 'hgo'); go.type = 'submit'; go.innerHTML = icon.up; go.title = 'Ask'; go.setAttribute('aria-label', 'Ask');
+    const send = () => { const v = inp.value.trim(); if (!v) return; inp.value = ''; home.draft = ''; go.disabled = true; inp.blur(); homeAsk(v); };
+    const ready = () => { go.disabled = !inp.value.trim(); };
+    inp.oninput = () => { home.draft = inp.value; ready(); };
+    inp.onkeydown = e => { if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); send(); } };
+    form.onsubmit = e => { e.preventDefault(); send(); };
+    ready();
+    form.append(inp, go);
+    bar.append(mic, form);
     setTimeout(() => { try { s.scrollTop = s.scrollHeight; } catch (e) { /* nothing to scroll */ } }, 0);
     return [topBar(true), needsStrip(t), s, reps, bar, tabs()];
   }

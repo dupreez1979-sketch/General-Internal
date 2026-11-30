@@ -7,6 +7,7 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 import UserNotifications
+import ObjectiveC
 
 // Apple hands the push token to the app delegate, so there is one, and it does nothing else.
 // The token is written beside the team files in iCloud Drive: the Mac picks it up and registers it with the
@@ -49,7 +50,22 @@ struct ChiefOfStaffApp: App {
     }
 }
 
+// The bar iOS puts above the keyboard, with the up and down arrows and the tick, is for stepping between
+// fields on a web form. This app has one field and its own arrow to send with, so the bar only covers the
+// conversation. Asking for it to be left out has to be done on WebKit's own content view, which is private,
+// so it is done by name once, at startup, and only for this app's own web views.
+private var askedForNoBar = false
+func hideKeyboardBar() {
+    guard !askedForNoBar else { return }
+    askedForNoBar = true
+    guard let cls = NSClassFromString("WKContentView") as? NSObject.Type else { return }
+    let want = #selector(getter: UIResponder.inputAccessoryView)
+    guard let mine = class_getInstanceMethod(Store.self, #selector(Store.noAccessoryView)) else { return }
+    class_replaceMethod(cls, want, method_getImplementation(mine), method_getTypeEncoding(mine))
+}
+
 final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumentPickerDelegate {
+    @objc func noAccessoryView() -> UIView? { nil }
     @Published var chatOpen = false
     @Published var chatTitle = "Claude"
     let ui: WKWebView
@@ -72,6 +88,7 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         // "Hey Siri, talk to my Chief of Staff": go to Drive and start listening (tried a few times while the page loads).
         NotificationCenter.default.addObserver(forName: .startDrive, object: nil, queue: .main) { [weak self] _ in self?.startDriveFromSiri(tries: 0) }
         if Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: "startDriveAt") < 20 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.startDriveFromSiri(tries: 0) } }
+        hideKeyboardBar()
         ui.scrollView.contentInsetAdjustmentBehavior = .never
         ui.scrollView.bounces = false
         ui.isOpaque = false

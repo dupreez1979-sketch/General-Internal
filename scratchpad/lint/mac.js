@@ -11349,7 +11349,7 @@ body { width: max-content !important; min-width: 0 !important; }
         toast(`Moved to ${WHEN_FMT(at)}.`); schedPaint();
       }));
       btn('Cancel', async () => {
-        if (!(await askOk('Stop this one from being sent? It goes back to Drafts with everything on it.', { yes: 'Stop It' }))) return;
+        if (!(await askOk('Stop this one from being sent?\nIt goes back to Drafts with everything on it, and nothing is sent.', { ok: 'Stop It' }))) return;
         const q = await window.navigatorApp.outboxUnqueue(it.id);
         if (!q || !q.ok) return toast((q && q.error) || 'It is already being sent. Check Sent Items.');
         if (q.box) off.box = q.box;
@@ -17503,7 +17503,8 @@ body { width: max-content !important; min-width: 0 !important; }
         if (!on.length) ask('What else needs me?', 'What else needs me today, other than what we have just talked about?');
         out.push(Object.assign({ quiet: true }, botMoveOn()));
       }
-      return repsRank(out).slice(0, 2).concat(out[out.length - 1]);
+      // While the answer is still coming there are no replies at all, so there is no last one to keep.
+      return out.length ? repsRank(out).slice(0, 2).concat(out[out.length - 1]) : [];
     }
     // the opening: narrow the brief, or ask about the day
     const items = (() => { try { const ap = activeProfile(); return ap && botAdvice.key.startsWith(ap.id + '|2|') ? (botAdvice.items || []) : []; } catch (e) { return []; } })();
