@@ -11796,6 +11796,18 @@ body { width: max-content !important; min-width: 0 !important; }
       b.addEventListener('click', () => { mailState.sel = { acc: '*', folder: 'inbox', name: 'All Inboxes' }; mailUi.search = ''; mailSave(); mailSideRender(); mailLoadMessages(true); });
       sd.appendChild(b);
     }
+    // Scheduled sits in the sidebar, where a folder of waiting messages belongs. It was reachable only from
+    // two menus that are not always there: the offline chip, which hides itself when there is nothing wrong,
+    // and the More button in the toolbar, which needs a message selected first.
+    {
+      const n = laterCount();
+      const b2 = document.createElement('button');
+      b2.className = 'mail-f all' + (n ? ' unread' : '');
+      b2.innerHTML = `<span class="tw"></span>${mailIcon('drafts')}<span class="nm">Scheduled</span><span class="n">${n || ''}</span>`;
+      b2.title = n ? `${n} waiting to be sent at a time you chose` : 'Emails waiting to be sent at a time you chose. Write one and press the arrow beside Send.';
+      b2.addEventListener('click', () => laterOpen());
+      sd.appendChild(b2);
+    }
     if (mailUi.warn) { const wn = document.createElement('button'); wn.className = 'mail-warn'; wn.textContent = `${mailUi.warn}. See Mail Health\u2026`; wn.title = 'Open Mail Health to see what is happening'; wn.addEventListener('click', mailHealth); sd.appendChild(wn); }
     mailState.shut = mailState.shut || {};
     for (const a of vis) {
