@@ -178,6 +178,10 @@ async function putFiles(it, sid) {
 }
 async function place(it) {            // the message as a draft in Outlook; returns its id there
   if (it.serverId) { const chk = await call(it.acc, { path: `/me/messages/${it.serverId}?$select=id` }); if (chk.ok) return { ok: true, id: it.serverId }; if (!gone(chk)) return chk; it.serverId = ''; for (const f of it.files || []) delete f.sentAs; }
+  // A message scheduled while online leaves its attachments on the Outlook draft rather than copying them
+  // down. If that draft has since been deleted, a new one would go out with the words and none of the files.
+  // Sending a stripped email is worse than not sending, so it stops and says so.
+  if (it.hadFiles && !(it.files || []).length) return { ok: false, error: `The draft was deleted in Outlook, and ${it.hadFiles === 1 ? 'its attachment is' : 'its attachments are'} gone with it. Write it again and attach the file` };
   let r = null;
   if (it.origId && it.kind !== 'new') { r = await call(it.acc, { method: 'POST', path: `/me/messages/${it.origId}/${it.kind === 'reply' ? 'createReply' : it.kind === 'replyAll' ? 'createReplyAll' : 'createForward'}` }); if (!r.ok && !gone(r)) return r; }
   if (!r || !r.ok) r = await call(it.acc, { method: 'POST', path: '/me/messages', body: { subject: it.subject || '', body: { contentType: 'html', content: '' } } });      // (the email replied to has gone: it goes as a message of its own)

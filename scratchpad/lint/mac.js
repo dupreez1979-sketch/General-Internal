@@ -10688,6 +10688,7 @@ body { width: max-content !important; min-width: 0 !important; }
     off.auto && !off.manual ? { label: 'Try the Connection Again', run: () => offProbe(true) } : null,
     '-',
     { label: `Show the Outbox${offCount() ? ` (${offCount()})` : ''}`, run: () => offOutbox() },
+    { label: `Scheduled${schedCount() ? ` (${schedCount()})` : ''}`, run: () => schedOpen() },
     { label: 'Keep Mail for Offline Now', disabled: offIs() || !!off.keep, run: () => offKeep(true) },
     { label: `Mail last kept ${offAgo(off.keptAt)}`, disabled: true },
   ].filter(Boolean);
@@ -11257,6 +11258,133 @@ body { width: max-content !important; min-width: 0 !important; }
     } catch (e) { /* the sheet opens as it was built */ }
   }
   (() => { const show = HTMLDialogElement.prototype.showModal; HTMLDialogElement.prototype.showModal = function () { sheetTidy(this); const r = show.apply(this, arguments); setTimeout(() => sheetTidy(this), 0); return r; }; })();
+  // ---------- Sending at a time you choose ----------
+  // The press of Set is the press of Send: it authorises this one message, to these people, at that moment.
+  // It goes through the same lock, armed on the click and spent within two minutes (see THE SEND LOCK in
+  // accounts.js and the arm in main.js). Nothing automatic can open this card or press its button.
+  const WHEN_FMT = t => new Date(t).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+  const whenAt = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime(); };
+  // Worked out from the hour he is in, so he is never offered four o'clock at six.
+  function whenQuick() {
+    const now = new Date(), h = now.getHours(), dow = now.getDay(), out = [];
+    if (h < 14) out.push(['Later today, 4pm', whenAt(0, 16)]);
+    out.push(['Tomorrow, 8am', whenAt(1, 8)]);
+    if (dow >= 4 || dow === 0) out.push(['Monday, 8am', whenAt((8 - dow) % 7 || 7, 8)]);
+    else out.push(['In three days, 8am', whenAt(3, 8)]);
+    return out.filter(x => x[1] > Date.now() + 2 * 60e3);
+  }
+  const whenPad = n => String(n).padStart(2, '0');
+  function whenCard(at0, onSet) {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const d0 = new Date(at0 || whenAt(1, 8));
+    const d = mailDlg('mail-when', `<h2>Send it when?</h2><div class="wq"></div><div class="wc"><label>Day<input type="date" name="day"></label><label>Time<input type="time" name="time"></label></div><p class="hint wz"></p><p class="hint wn" hidden></p><div class="dlg-actions"><button class="btn" data-x="cancel">Cancel</button><button class="btn-primary" data-x="set">Set the Time</button></div>`);
+    const day = d.querySelector('[name=day]'), tm = d.querySelector('[name=time]');
+    day.value = `${d0.getFullYear()}-${whenPad(d0.getMonth() + 1)}-${whenPad(d0.getDate())}`;
+    tm.value = `${whenPad(d0.getHours())}:${whenPad(d0.getMinutes())}`;
+    const picked = () => { const t = Date.parse(`${day.value}T${tm.value || '00:00'}`); return isFinite(t) ? t : 0; };
+    const note = d.querySelector('.wn');
+    const show = () => {
+      const t = picked();
+      d.querySelector('.wz').textContent = t ? `${WHEN_FMT(t)}, your time (${zone}).` : 'Choose a day and a time.';
+      // Said once, quietly, and never argued: it is his call whether an email lands on a Sunday.
+      const w = t ? new Date(t) : null, out = w && (w.getDay() === 0 || w.getDay() === 6 || w.getHours() < 7 || w.getHours() >= 19);
+      note.hidden = !out;
+      if (out) note.textContent = w.getDay() === 0 || w.getDay() === 6 ? 'That is the weekend.' : 'That is outside working hours.';
+    };
+    const q = d.querySelector('.wq');
+    for (const [label, t] of whenQuick()) {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: label });
+      b.addEventListener('click', () => { const z = new Date(t); day.value = `${z.getFullYear()}-${whenPad(z.getMonth() + 1)}-${whenPad(z.getDate())}`; tm.value = `${whenPad(z.getHours())}:${whenPad(z.getMinutes())}`; show(); });
+      q.appendChild(b);
+    }
+    day.addEventListener('change', show); tm.addEventListener('change', show); show();
+    d.querySelector('[data-x="cancel"]').addEventListener('click', () => d.close());
+    d.querySelector('[data-x="set"]').addEventListener('click', async ev => {
+      if (!ev.isTrusted) return toast('A time is only set when you press it yourself.');
+      const t = picked();
+      if (!t) return toast('Choose a day and a time.');
+      if (t < Date.now() + 2 * 60e3) return toast('Choose a time at least two minutes from now, or press Send.');
+      if (t > Date.now() + 90 * 864e5) return toast('The furthest ahead an email can wait is 90 days.');
+      // Armed here, on the click itself, because what follows (saving the draft, the queue) takes its own time.
+      const arm = await window.navigatorApp.outboxWhenArm(t);
+      if (!arm || !arm.ok) return toast((arm && arm.error) || 'Press Set the Time again.');
+      d.close();
+      onSet(t);
+    });
+    return d;
+  }
+  // ---------- Scheduled: the messages waiting for their hour ----------
+  // They live in Outlook's Drafts until they go, so there is no folder of them to show. This is that folder:
+  // one place listing what is waiting, when, and who is holding it, with everything you can do to one.
+  const schedBox = { list: [] };
+  async function schedLoad() {
+    try { const r = await window.navigatorApp.outboxScheduled(); schedBox.list = (r && r.list) || []; } catch (e) { schedBox.list = []; }
+    return schedBox.list;
+  }
+  const schedCount = () => schedBox.list.filter(x => x.status !== 'failed').length;
+  function schedPaint() { schedLoad().then(() => { try { offPaint(); } catch (e) { /* not showing */ } if (schedBox.open && schedBox.open.isConnected) schedFill(schedBox.open); }); }
+  const schedWho = it => ((it.to || [])[0] || {}).emailAddress && (((it.to || [])[0].emailAddress.name) || ((it.to || [])[0].emailAddress.address)) || 'someone';
+  function schedWhen(at) {
+    const d = new Date(at), now = new Date(), day = new Date(now); day.setHours(0, 0, 0, 0);
+    const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - day) / 864e5);
+    const t = d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+    return at < Date.now() ? `Due ${t}, waiting for this Mac` : days === 0 ? `Today, ${t}` : days === 1 ? `Tomorrow, ${t}` : days < 7 ? `${d.toLocaleDateString('en-AU', { weekday: 'long' })}, ${t}` : `${d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}, ${t}`;
+  }
+  function schedFill(d) {
+    const box = d.querySelector('.wl'); if (!box) return;
+    box.replaceChildren();
+    const list = schedBox.list;
+    if (!list.length) { box.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Nothing is waiting. Write an email and press the arrow beside Send to choose a time.' })); return; }
+    for (const it of list) {
+      const r = document.createElement('div'); r.className = 'wrow' + (it.status === 'failed' ? ' fail' : '');
+      const when = Object.assign(document.createElement('b'), { textContent: it.status === 'failed' ? 'Did not go' : schedWhen(it.sendAt) });
+      const who = Object.assign(document.createElement('span'), { className: 'w', textContent: `${it.subject || '(No subject)'} \u00b7 to ${schedWho(it)}` });
+      const by = Object.assign(document.createElement('span'), { className: 'b', textContent: it.status === 'failed' ? (it.error || 'It could not be sent') : 'Held by this Mac, so it needs the Mac awake' });
+      const acts = document.createElement('div'); acts.className = 'wa';
+      const btn = (label, run, primary) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: primary ? 'btn-primary' : 'btn', textContent: label }); b.addEventListener('click', run); acts.appendChild(b); return b; };
+      if (it.status !== 'failed') btn('Change the time', () => whenCard(it.sendAt, async at => {
+        const q = await window.navigatorApp.outboxReschedule(it.id, at);
+        if (!q || !q.ok) return toast((q && q.error) || 'Press Set the Time again.');
+        if (q.box) off.box = q.box;
+        toast(`Moved to ${WHEN_FMT(at)}.`); schedPaint();
+      }));
+      btn('Cancel', async () => {
+        if (!(await askOk('Stop this one from being sent? It goes back to Drafts with everything on it.', { yes: 'Stop It' }))) return;
+        const q = await window.navigatorApp.outboxUnqueue(it.id);
+        if (!q || !q.ok) return toast((q && q.error) || 'It is already being sent. Check Sent Items.');
+        if (q.box) off.box = q.box;
+        try { await window.navigatorApp.outboxRemove(it.id); } catch (e) { /* it stays in the Outbox as a draft */ }
+        toast('Back in Drafts. Nothing was sent.'); schedPaint();
+      });
+      r.append(when, who, by, acts);
+      box.appendChild(r);
+    }
+  }
+  function schedOpen() {
+    const d = mailDlg('mail-whenlist', '<h2>Scheduled</h2><div class="wl"></div><div class="dlg-actions"><span class="dlg-spacer"></span><button class="btn-primary" data-x="close">Done</button></div>');
+    schedBox.open = d;
+    d.querySelector('[data-x="close"]').addEventListener('click', () => d.close());
+    d.addEventListener('close', () => { schedBox.open = null; });
+    schedFill(d); schedLoad().then(() => schedFill(d));
+    return d;
+  }
+  // What went while he was not watching. A success is said once and forgotten; a failure is said and then
+  // stays in Scheduled until he deals with it, because a send that did not happen is the thing he most needs
+  // to know and the thing he is least likely to notice.
+  function schedTold(d) {
+    try {
+      const went = (d && d.went) || [], failed = (d && d.failed) || [];
+      if (went.length === 1) {
+        const w = went[0], late = w.late > 90e3 ? ` It was due ${Math.round(w.late / 60e3)} minutes earlier and this Mac was not awake.` : '';
+        notify('mail', 'sent:' + w.subject + w.late, 'Sent' + (late ? ', late' : ''), [w.subject, w.to ? 'to ' + w.to : ''].filter(Boolean).join(' \u00b7 ') + late, () => schedOpen());
+      } else if (went.length > 1) {
+        notify('mail', 'sent:' + went.length + ':' + Date.now(), `${went.length} emails went`, went.map(w => w.subject).slice(0, 3).join(' \u00b7 '), () => schedOpen());
+      }
+      for (const f of failed) notify('mail', 'sendfail:' + f.what, 'That email did not go', `${f.what}. ${f.error || ''}`.trim(), () => schedOpen());
+      if (went.length || failed.length) schedPaint();
+    } catch (e) { /* it is still in Scheduled */ }
+  }
+  try { if (window.navigatorApp.onOutboxRan) window.navigatorApp.onOutboxRan(schedTold); } catch (e) { /* older app */ }
   const mailDlg = (cls, html) => {
     const d = document.createElement('dialog'); d.className = 'mail-sigdlg cal-evdlg ' + cls; d.innerHTML = html;
     const into = mailDlg.into; mailDlg.into = null;
@@ -11852,6 +11980,7 @@ body { width: max-content !important; min-width: 0 !important; }
           '-',
           { label: 'Work Offline', checked: off.manual, run: () => offSet(!off.manual) },
           { label: `Show the Outbox${offCount() ? ` (${offCount()})` : ''}`, run: () => offOutbox() },
+    { label: `Scheduled${schedCount() ? ` (${schedCount()})` : ''}`, run: () => schedOpen() },
           { label: 'Keep Mail for Offline Now', disabled: offIs() || !!off.keep, run: () => offKeep(true) },
           '-',
           { label: 'Check for New Mail', run: () => { if (acc) mailLoadFolders(acc).then(mailSideRender); else if (everyone) Promise.all(mailVisible().map(a => mailLoadFolders(a))).then(mailSideRender); mailLoadMessages(true, true); toast('Checking for new mail\u2026'); } },
@@ -12696,7 +12825,7 @@ body { width: max-content !important; min-width: 0 !important; }
     if (isLocalId(d.id)) offPaint();          // (the message being written is not counted in the Outbox)
     const el = document.createElement('div'); el.className = 'mail-compose';
     const fb = (cmd, html, title, arg) => `<button type="button" class="tb" data-cmd="${cmd}"${arg ? ` data-arg="${arg}"` : ''} title="${title}">${html}</button>`;
-    el.innerHTML = `<div class="mc-bar"><span class="lights"><button type="button" class="lt r" data-x="close" title="Close and keep it in Drafts">\u00d7</button><button type="button" class="lt y" data-x="min" title="Minimise: tuck it at the bottom while you look at something else">\u2212</button><button type="button" class="lt g" data-x="zoom" title="Full size">+</button></span><span class="min-t"></span><button class="btn-primary" data-x="send">Send</button><button class="tb" data-x="save" title="Save it in Drafts and keep writing"><span class="t">Save</span></button><button class="tb" data-x="discard" title="Delete this draft"><span class="t">Discard</span></button><button class="tb" data-x="attach" title="Attach files (up to 3 MB each)"><span class="t">Attach File</span></button><button class="tb" data-x="sig" title="Put your signature in, or change it"><span class="t">Signature</span></button><button class="tb" data-x="snip" title="Put in words you keep, or keep the words you have selected"><span class="t">Snippets</span></button><button class="tb mc-clara" data-x="clara" title="Copy Clara in to arrange the meeting, with your usual sentence. Nothing is sent: only you can press Send."><span class="t">Bring in Clara</span></button><button class="tb mc-ai" data-x="ai" title="Write it for you from your notes, or from the email you are answering. Nothing is sent: only you can press Send."><span class="t">Write It</span></button></div>
+    el.innerHTML = `<div class="mc-bar"><span class="lights"><button type="button" class="lt r" data-x="close" title="Close and keep it in Drafts">\u00d7</button><button type="button" class="lt y" data-x="min" title="Minimise: tuck it at the bottom while you look at something else">\u2212</button><button type="button" class="lt g" data-x="zoom" title="Full size">+</button></span><span class="min-t"></span><button class="btn-primary" data-x="send">Send</button><button class="btn-primary mc-when" data-x="when" title="Send it at a time you choose">▾</button><button class="tb" data-x="save" title="Save it in Drafts and keep writing"><span class="t">Save</span></button><button class="tb" data-x="discard" title="Delete this draft"><span class="t">Discard</span></button><button class="tb" data-x="attach" title="Attach files (up to 3 MB each)"><span class="t">Attach File</span></button><button class="tb" data-x="sig" title="Put your signature in, or change it"><span class="t">Signature</span></button><button class="tb" data-x="snip" title="Put in words you keep, or keep the words you have selected"><span class="t">Snippets</span></button><button class="tb mc-clara" data-x="clara" title="Copy Clara in to arrange the meeting, with your usual sentence. Nothing is sent: only you can press Send."><span class="t">Bring in Clara</span></button><button class="tb mc-ai" data-x="ai" title="Write it for you from your notes, or from the email you are answering. Nothing is sent: only you can press Send."><span class="t">Write It</span></button></div>
       <label class="from"><span>From:</span><span class="mc-from"></span></label>
       <label><span>To:</span><input name="to" autocomplete="off" spellcheck="false"><span class="mc-ccb"><button type="button" class="tb" data-x="cc">Cc</button><button type="button" class="tb" data-x="bcc">Bcc</button></span></label><div class="mc-sug" hidden></div>
       <label data-row="cc" hidden><span>Cc:</span><input name="cc" autocomplete="off" spellcheck="false"></label>
@@ -12970,6 +13099,37 @@ body { width: max-content !important; min-width: 0 !important; }
       const v = fields();
       if (what === 'save') { if (C.saving) return; C.saving = true; const sv = await mailApi(C.acc, { method: 'PATCH', path: `/me/messages/${C.id}`, body: Object.assign({}, v.body, { toRecipients: v.lists.to.filter(z => !z.bad), ccRecipients: v.lists.cc.filter(z => !z.bad), bccRecipients: v.lists.bcc.filter(z => !z.bad) }) }); C.saving = false; if (sv.ok) mailRefreshFolders(); if (sv.ok && sv.localId) C.id = sv.localId; return toast(sv.ok ? (isLocalId(C.id) ? 'Saved in Drafts, on this Mac' : 'Saved in Drafts') : `Could not save the draft: ${sv.error || 'try again'}`); }
       if (what === 'close') { C.sending = true; const sv = await mailApi(C.acc, { method: 'PATCH', path: `/me/messages/${C.id}`, body: Object.assign({}, v.body, { toRecipients: v.lists.to.filter(z => !z.bad), ccRecipients: v.lists.cc.filter(z => !z.bad), bccRecipients: v.lists.bcc.filter(z => !z.bad) }) }); toast(sv.ok ? (isLocalId(C.id) || sv.localId ? 'Kept in Drafts, on this Mac. It joins your mailbox when you are back online.' : 'Kept in Drafts') : `Could not save the draft: ${sv.error || ''}`); return shut(); }
+      // Send it later. The message is checked exactly as Send checks it, then saved in Outlook as a draft and
+      // handed to the waiting list with the moment he picked. Its attachments stay on that draft rather than
+      // being copied down; if the draft is deleted in Outlook before the time, the send stops rather than
+      // going out without them.
+      if (what === 'when') {
+        if (!e.isTrusted) return;
+        await pics();
+        const v0 = fields();
+        if (v0.bad) return toast(`\u201c${v0.bad.bad}\u201d is not an email address.`);
+        if (!v0.lists.to.length && !v0.lists.cc.length && !v0.lists.bcc.length) return toast('Add someone to send it to.');
+        if (C.files.some(fl => !fl.sent)) return toast('Wait a moment: a file is still being attached.');
+        if (!v0.body.subject && !(await askOk('Schedule it without a subject?'))) return;
+        if (offIs() || isLocalId(C.id)) return toast('A time can be set when you are back online.');
+        whenCard(0, async at => {
+          C.sending = true;
+          const sv = await mailApi(C.acc, { method: 'PATCH', path: `/me/messages/${C.id}`, body: Object.assign({}, v0.body, { toRecipients: v0.lists.to.filter(z => !z.bad), ccRecipients: v0.lists.cc.filter(z => !z.bad), bccRecipients: v0.lists.bcc.filter(z => !z.bad) }) });
+          if (!sv.ok) { C.sending = false; return toast(`It was not scheduled: ${sv.error || 'try again'}. It is still here.`); }
+          const lid = 'local-s-' + String(C.id).replace(/[^\w-]/g, '').slice(-60);
+          const keep = await window.navigatorApp.outboxSave({ id: lid, acc: C.acc, kind: 'new', serverId: C.id, subject: v0.body.subject || '',
+            body: (v0.body.body && v0.body.body.content) || '', to: v0.lists.to.filter(z => !z.bad), cc: v0.lists.cc.filter(z => !z.bad), bcc: v0.lists.bcc.filter(z => !z.bad), conv: C.conv || '' });
+          if (!keep || !keep.ok) { C.sending = false; return toast(`It was not scheduled: ${(keep && keep.error) || 'try again'}. It is still here.`); }
+          const q = await window.navigatorApp.outboxWhen(lid, at);
+          if (!q || !q.ok) { C.sending = false; return toast(`It was not scheduled: ${(q && q.error) || 'press Set the Time again'}. It is still here.`); }
+          if (q.box) off.box = q.box;
+          mailLearnFromSent(C, v0);
+          shut(); mailUi.compose = null;
+          try { schedPaint(); } catch (er) { /* the folder draws it next time */ }
+          toast(`Waiting until ${WHEN_FMT(at)}.`, { label: 'Scheduled', run: () => schedOpen() });
+        });
+        return;
+      }
       if (what === 'send') {
         // Only a real press of this button by you sends. (The app's main process checks that again; see THE SEND LOCK.)
         if (!e.isTrusted) return toast('An email is only sent when you press Send yourself.');

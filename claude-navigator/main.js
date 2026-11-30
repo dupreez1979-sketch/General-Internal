@@ -1774,22 +1774,40 @@ ipcMain.handle('outbox-op', own(op => offline.opAdd(op)));
 ipcMain.handle('outbox-op-remove', own(id => offline.opRemove(String(id))));
 ipcMain.handle('outbox-flush', own(skip => offline.flush(Array.isArray(skip) ? skip.map(String) : [])));
 // An email joins the waiting list only on a real press of Send: the same check as sending straight away.
-// A time may ride with that press. The press is what authorises the send, and it authorises it for the
-// moment he picked, so a scheduled send goes through exactly the same door as an immediate one and there is
-// no second way in. Nothing automatic reaches here: the click is measured against the system pointer.
-ipcMain.handle('outbox-queue', async (e, id, sendAt) => {
+ipcMain.handle('outbox-queue', async (e, id) => {
   if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
-  const sel = sendAt ? '.mail-when [data-x="set"]' : 'outbox';
-  if (!(await sawSendClick(e, sel))) return { ok: false, error: 'An email is only sent when you press Send yourself' };
-  const r = offline.queue(String(id), sendAt);
+  if (!(await sawSendClick(e, 'outbox'))) return { ok: false, error: 'An email is only sent when you press Send yourself' };
+  const r = offline.queue(String(id));
   if (r.ok) sendWake();
   return r;
 });
-// Changing the time on one already waiting: a fresh press, through the same door.
-ipcMain.handle('outbox-reschedule', async (e, id, sendAt) => {
+// Sending at a time he chose takes two steps, like sending now, and for the same reason: the click has to be
+// checked the instant it happens, while the saving and the uploading that follow can take as long as they
+// take. "arm" is asked on the press of Set in the time card and is accepted only if a real mouse release
+// landed on that button moments ago. It names the one moment he picked. Nothing automatic can reach either
+// step: Claude has no way to press a button in this window.
+let whenArmed = null;
+ipcMain.handle('outbox-when-arm', async (e, sendAt) => {
+  whenArmed = null;
   if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
   if (!(await sawSendClick(e, '.mail-when [data-x="set"]'))) return { ok: false, error: 'A time is only set when you press it yourself' };
-  const r = offline.reschedule(String(id), sendAt);
+  const at = Number(sendAt) || 0;
+  if (!at) return { ok: false, error: 'That is not a time I can read' };
+  whenArmed = { at, until: Date.now() + 120e3 };
+  return { ok: true };
+});
+ipcMain.handle('outbox-when', (e, id, sendAt) => {
+  const a = whenArmed; whenArmed = null;
+  if (!fromOwnWindow(e) || !a || Number(sendAt) !== a.at || Date.now() > a.until) return { ok: false, error: 'A time is only set when you press it yourself' };
+  const r = offline.queue(String(id), a.at);
+  if (r.ok) sendWake();
+  return r;
+});
+// Changing the time on one already waiting, and cancelling it. Both go through the same armed press.
+ipcMain.handle('outbox-reschedule', (e, id, sendAt) => {
+  const a = whenArmed; whenArmed = null;
+  if (!fromOwnWindow(e) || !a || Number(sendAt) !== a.at || Date.now() > a.until) return { ok: false, error: 'A time is only set when you press it yourself' };
+  const r = offline.reschedule(String(id), a.at);
   if (r.ok) sendWake();
   return r;
 });
