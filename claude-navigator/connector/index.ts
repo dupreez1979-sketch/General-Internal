@@ -133,8 +133,8 @@ const TELL_TOOL = {
   inputSchema: {
     type: "object",
     properties: {
-      heading: { type: "string", description: "One short line saying the useful thing, as you would say it to him. For example \"Work from home Monday, Tuesday and Friday\", not \"Weekly diary review has run\"." },
-      what: { type: "string", description: "What you found and why, in a few short paragraphs. Plain text, blank lines between paragraphs. This is what he reads before deciding whether to talk to you about it." },
+      heading: { type: "string", description: "One short line saying the useful thing, as you would say it to him. For example \"Work from home Monday, Tuesday and Friday\", not \"Weekly diary review has run\". This is the line he reads first and often the only one, so put the answer in it." },
+      what: { type: "string", description: "The finding, in two or three short sentences. He reads this on a phone, between other things, so it has to be graspable at a glance. Give the numbers and the one thing he would do about them. Leave out what you checked, how you checked it, which report you read, and what you could not see, unless that changes what he should do: he can ask. If you catch yourself writing a second paragraph, the first one was the note." },
       from: { type: "string", description: "The staff member this is from, in his own words (for example \"Executive Assistant\"). Leave out if unsure." },
       routine: { type: "string", description: "The name of the routine, as it is called in Claude." },
       profile: { type: "string", description: "Which of his organisations this is about, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). He works across several and each has its own staff, so a note about one must not show up under another. Give it whenever you know, which is almost always. Leave it out only if the note genuinely spans all of them." },

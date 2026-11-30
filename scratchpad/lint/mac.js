@@ -6907,7 +6907,7 @@
     const outputLine = '';          // (staff are no longer told to hand over a final output: designs are saved to the Design Studio on purpose)
     // (kept short: how to use the connector well is in the skill the connector itself carries, "chief-of-staff-app")
     const appLine = connOnFlag() ? 'Anything that makes or changes something of mine (calendar entries, emails, meetings, actions for my staff, mail rules and folders, documents) goes through the Chief of Staff app connector, following its chief-of-staff-app skill. I approve it in my app. Use Microsoft 365, Outlook, Gmail and other tools only to read, never to create, change, send or delete.' : '';
-    const routineLine = connOnFlag() ? 'When one of your routines finishes, report what you found with the connector\u2019s tell_me, not with Claude\u2019s own notifications and not by email. It reaches me at the top of my Chief of Staff panel, and I open it there and carry on talking to you. Lead with the useful thing, not with the fact that the routine ran. Name the organisation you are reporting on in tell_me\u2019s profile: I work across several and keep them apart, so a note about one must not turn up under another.' : '';
+    const routineLine = connOnFlag() ? 'When one of your routines finishes, report what you found with the connector\u2019s tell_me, not with Claude\u2019s own notifications and not by email. It reaches me at the top of my Chief of Staff panel, and I open it there and carry on talking to you. Lead with the useful thing, not with the fact that the routine ran. Keep it to two or three short sentences: I read these on my phone. Give me the numbers and the one thing to do, and leave out what you checked and what you could not see unless it changes what I should do. Name the organisation you are reporting on in tell_me\u2019s profile: I work across several and keep them apart, so a note about one must not turn up under another.' : '';
     return [`You are ${n.name}${p ? ` at ${p.name}` : ''}.`, n.role ? `Your role: ${n.role}` : '', ...skillLines, ...chiefLines, outputLine, appLine, routineLine, asstRule(p), ...folderAccessLines(n)].filter(Boolean).join('\n\n');
   }
   function cosCopyInstructions(n) {
@@ -17242,13 +17242,33 @@ body { width: max-content !important; min-width: 0 !important; }
     host.appendChild(a);
   }
   // A routine's note is somebody speaking, so it sits in the conversation like anything else somebody said.
+  // The first couple of sentences, which is the finding. What follows is usually the routine explaining its
+  // own limits, which is worth keeping and not worth the screen.
+  function botNoteShort(t) {
+    const s0 = String(t || '').trim();
+    if (s0.length <= 300) return s0;
+    const first = s0.split(/\n\s*\n/)[0];
+    if (first.length <= 360) return first;
+    const m = first.slice(0, 340).match(/^[\s\S]*[.!?](?=\s)/);
+    return ((m && m[0]) || first.slice(0, 300)).trim() + '\u2026';
+  }
   function botNoteBubble(n) {
     const t = cosTeam(), st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === n.from);
     const d = document.createElement('div'); d.className = 'bnote';
     d.style.setProperty('--who', (st && st.color) || 'var(--accent)');
-    d.appendChild(Object.assign(document.createElement('span'), { className: 'who', textContent: [n.from || 'A routine', n.routine ? `\u201c${n.routine}\u201d` : '', n.at ? ago(n.at) : ''].filter(Boolean).join('  \u00b7  ') }));
+    // The line on top says in plain words what this is, because the first question anyone asks of a thing
+    // that appeared on its own is what it is. The cross dismisses it. A long note is cut to the finding.
+    d.appendChild(Object.assign(document.createElement('span'), { className: 'who', textContent: `${n.from || 'A routine'} ran ${n.routine ? `\u201c${n.routine}\u201d` : 'a routine'}${n.at ? ', ' + ago(n.at) : ''}` }));
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'x', textContent: '\u2715', title: 'Dismiss' });
+    x.addEventListener('click', e => { e.stopPropagation(); rnoteDrop(n.id); });
+    d.appendChild(x);
     d.appendChild(Object.assign(document.createElement('b'), { textContent: n.heading || 'From a routine' }));
-    if (n.what) d.appendChild(Object.assign(document.createElement('span'), { className: 'wh', textContent: n.what }));
+    if (n.what) {
+      const full = String(n.what), cut = botNoteShort(full);
+      const w = Object.assign(document.createElement('span'), { className: 'wh', textContent: cut });
+      d.appendChild(w);
+      if (cut !== full) { const m = Object.assign(document.createElement('button'), { type: 'button', className: 'more', textContent: 'More' }); m.addEventListener('click', e => { e.stopPropagation(); w.textContent = full; m.remove(); }); w.appendChild(m); }
+    }
     return d;
   }
   // Layer one of the replies: the app's own, chosen by what just happened. Always something, always instant.

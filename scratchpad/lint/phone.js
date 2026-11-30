@@ -178,7 +178,10 @@
     const keep = [], sug = [];
     for (const line of t.split('\n')) {
       const m = /^\s*[-*\u2022]?\s*SUGGEST\s*:\s*(.+?)\s*$/i.exec(line);
-      if (m && m[1].length > 3 && m[1].length < 60) sug.push(m[1].replace(/^["\u201c]|["\u201d]$/g, '')); else keep.push(line);
+      if (!m) { keep.push(line); continue; }
+      // A SUGGEST line never shows as text, even when it is too short or too long to make a button.
+      const q = m[1].replace(/^["\u201c]|["\u201d]$/g, '');
+      if (q.length > 3 && q.length < 60) sug.push(q);
     }
     e.a = keep.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     if (sug.length) e.sug = sug.slice(0, 3);
@@ -373,13 +376,32 @@
   }
   const advice = t => (t && t.advice && new Date(t.advice.at).toDateString() === new Date().toDateString() ? (t.advice.items || []) : []);
   const notesLeft = t => { let gone = []; try { gone = JSON.parse(ls.get('notesGone') || '[]'); } catch (e) { gone = []; } return ((t && t.notes) || []).filter(x => !gone.includes(x.id)).sort((a, b) => (a.at || 0) - (b.at || 0)); };
+  // A note reads as a message from the staff member whose routine found it. The line on top says in plain
+  // words what happened, because the first question is always what this thing is. Long notes are cut to the
+  // part worth reading at a glance, with the rest a tap away, and the cross dismisses it.
   function noteBubble(n, t) {
     const st = (t.nodes || []).find(z => z.name === n.from);
     const d = el('div', 'bnote'); if (st && st.color) d.style.setProperty('--who', st.color);
-    d.append(el('span', 'who', [n.from || 'A routine', n.routine ? `“${n.routine}”` : '', n.at ? ago(n.at) : ''].filter(Boolean).join('  ·  ')));
+    d.append(el('span', 'who', `${n.from || 'A routine'} ran ${n.routine ? `“${n.routine}”` : 'a routine'}${n.at ? ', ' + ago(n.at) : ''}`));
+    const x = el('button', 'x', '✕'); x.title = 'Dismiss'; x.onclick = e => { e.stopPropagation(); noteDrop(n); };
+    d.append(x);
     d.append(el('b', '', n.heading || 'From a routine'));
-    if (n.what) d.append(Object.assign(el('span', 'wh'), { textContent: n.what }));
+    if (n.what) {
+      const full = String(n.what), cut = noteShort(full), w = Object.assign(el('span', 'wh'), { textContent: cut });
+      d.append(w);
+      if (cut !== full) { const m = el('button', 'more', 'More'); m.onclick = e => { e.stopPropagation(); w.textContent = full; m.remove(); }; w.append(m); }
+    }
     return d;
+  }
+  // The first couple of sentences, which is what a routine's finding actually is. The rest is usually the
+  // routine explaining itself, which is worth keeping but not worth the screen.
+  function noteShort(t) {
+    const s0 = String(t || '').trim();
+    if (s0.length <= 260) return s0;
+    const first = s0.split(/\n\s*\n/)[0];
+    if (first.length <= 320) return first;
+    const m = first.slice(0, 300).match(/^[\s\S]*[.!?](?=\s)/);
+    return ((m && m[0]) || first.slice(0, 260)).trim() + '\u2026';
   }
   function viewToday() {
     const t = team(), s = el('div', 'scroll chat');
