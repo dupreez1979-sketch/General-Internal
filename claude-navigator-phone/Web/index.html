@@ -92,13 +92,20 @@
   .row small { color:var(--muted); font-size:12.5px; white-space:nowrap; flex:none; }
   .pill { display:inline-block; font-size:12px; font-weight:650; border-radius:999px; padding:2px 9px; background:color-mix(in srgb, var(--warn) 16%, transparent); color:var(--warn); }
   .pill.ok { background:color-mix(in srgb, var(--ok) 16%, transparent); color:var(--ok); }
-  .strip { flex:none; display:grid; gap:5px; padding:8px 12px; background:color-mix(in srgb, var(--warn) 13%, var(--win)); border-bottom:1px solid var(--line); }
+  /* minmax(0,1fr): without it a grid row is as wide as its longest word wants to be, so a document title
+     ran off the side of the screen and took the dismiss button with it. */
+  .strip { flex:none; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; padding:8px 12px; background:color-mix(in srgb, var(--warn) 13%, var(--win)); border-bottom:1px solid var(--line); }
   .strip[hidden] { display:none; }
   .strip .sh { display:flex; align-items:center; font-size:11px; text-transform:uppercase; letter-spacing:.07em; font-weight:700; color:var(--warn); }
   .strip .sh button { margin-left:auto; font:inherit; font-size:11px; letter-spacing:.03em; text-transform:none; border:0; background:none; color:var(--warn); padding:7px 0 7px 8px; }
-  .strip .sr { display:flex; align-items:center; gap:7px; font-size:14px; }
-  .strip .sr .t { flex:1; min-width:0; }
-  .strip .sr .x { flex:none; font:inherit; font-size:15px; border:0; background:none; color:var(--muted); min-width:44px; min-height:44px; margin:-11px 0; }
+  /* One line he can read, with the detail under it. The kind used to sit in a column of its own and squeeze
+     the words into a thin strip down the middle of the screen, which was unreadable. */
+  .strip .sr { display:flex; align-items:flex-start; gap:7px; font-size:14px; }
+  .strip .sr .bd { flex:1; min-width:0; padding:2px 0; }
+  .strip .sr .t { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-weight:600; line-height:1.3; }
+  .strip .sr .s { display:block; margin-top:1px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .strip .sr .s i { font-style:normal; color:var(--warn); font-weight:600; }
+  .strip .sr .x { flex:none; font:inherit; font-size:15px; border:0; background:none; color:var(--muted); min-width:44px; min-height:40px; margin:-4px 0; }
   .reps { flex:none; display:flex; gap:7px; overflow-x:auto; padding:0 12px 8px; scrollbar-width:none; } .reps::-webkit-scrollbar { display:none; }
   .reps:empty { display:none; }
   .reps button { flex:none; font:inherit; font-size:14px; border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background:var(--win);
@@ -462,18 +469,30 @@
   const NEEDS_OFF = 'needsOff';
   const needsOff = () => { try { return JSON.parse(ls.get(NEEDS_OFF) || '{}') || {}; } catch (e) { return {}; } };
   const needsHush = keys => { const o = needsOff(), d = new Date().toDateString(); for (const k of keys) o[k] = d; ls.set(NEEDS_OFF, JSON.stringify(o)); render(); };
+  // What a dismissal is remembered by. The Mac's own key where there is one, so quieting it on the phone
+  // and quieting it on the Mac mean the same thing.
+  const needsKey = c => (c && (c.key || c.title || c.text)) || '';
   function needsStrip(t) {
     const off = needsOff(), today = new Date().toDateString();
-    const list = ((t && t.today) || []).filter(c => off[c.text] !== today);
+    const list = ((t && t.today) || []).filter(c => off[needsKey(c)] !== today);
     const w = el('div', 'strip');
     if (!list.length) { w.hidden = true; return w; }
     const h = el('div', 'sh'); h.append(el('span', '', 'Needs you'));
-    if (list.length > 1) { const all = el('button', '', 'Dismiss all'); all.onclick = () => needsHush(list.map(c => c.text)); h.append(all); }
+    if (list.length > 1) { const all = el('button', '', 'Dismiss all'); all.onclick = () => needsHush(list.map(needsKey)); h.append(all); }
     w.append(h);
     for (const c of list) {
-      const r = el('div', 'sr');
-      r.append(el('span', 'pill', c.kind), el('span', 't', c.text));
-      const x = el('button', 'x', '✕'); x.title = 'Quiet this until tomorrow'; x.onclick = () => needsHush([c.text]);
+      const r = el('div', 'sr'), bd = el('div', 'bd');
+      bd.append(el('span', 't', c.title || c.text || ''));
+      // Built from nodes, not from HTML: these words are document names and staff titles, and they are not ours.
+      if (c.kind || c.sub) {
+        const sp = el('span', 's');
+        if (c.kind) sp.append(Object.assign(document.createElement('i'), { textContent: c.kind }));
+        if (c.kind && c.sub) sp.append(document.createTextNode(' · '));
+        if (c.sub) sp.append(document.createTextNode(c.sub));
+        bd.append(sp);
+      }
+      r.append(bd);
+      const x = el('button', 'x', '✕'); x.title = 'Quiet this until tomorrow'; x.onclick = () => needsHush([needsKey(c)]);
       r.append(x);
       w.append(r);
     }

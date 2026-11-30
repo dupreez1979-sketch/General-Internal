@@ -328,18 +328,30 @@
   const NEEDS_OFF = 'needsOff';
   const needsOff = () => { try { return JSON.parse(ls.get(NEEDS_OFF) || '{}') || {}; } catch (e) { return {}; } };
   const needsHush = keys => { const o = needsOff(), d = new Date().toDateString(); for (const k of keys) o[k] = d; ls.set(NEEDS_OFF, JSON.stringify(o)); render(); };
+  // What a dismissal is remembered by. The Mac's own key where there is one, so quieting it on the phone
+  // and quieting it on the Mac mean the same thing.
+  const needsKey = c => (c && (c.key || c.title || c.text)) || '';
   function needsStrip(t) {
     const off = needsOff(), today = new Date().toDateString();
-    const list = ((t && t.today) || []).filter(c => off[c.text] !== today);
+    const list = ((t && t.today) || []).filter(c => off[needsKey(c)] !== today);
     const w = el('div', 'strip');
     if (!list.length) { w.hidden = true; return w; }
     const h = el('div', 'sh'); h.append(el('span', '', 'Needs you'));
-    if (list.length > 1) { const all = el('button', '', 'Dismiss all'); all.onclick = () => needsHush(list.map(c => c.text)); h.append(all); }
+    if (list.length > 1) { const all = el('button', '', 'Dismiss all'); all.onclick = () => needsHush(list.map(needsKey)); h.append(all); }
     w.append(h);
     for (const c of list) {
-      const r = el('div', 'sr');
-      r.append(el('span', 'pill', c.kind), el('span', 't', c.text));
-      const x = el('button', 'x', '✕'); x.title = 'Quiet this until tomorrow'; x.onclick = () => needsHush([c.text]);
+      const r = el('div', 'sr'), bd = el('div', 'bd');
+      bd.append(el('span', 't', c.title || c.text || ''));
+      // Built from nodes, not from HTML: these words are document names and staff titles, and they are not ours.
+      if (c.kind || c.sub) {
+        const sp = el('span', 's');
+        if (c.kind) sp.append(Object.assign(document.createElement('i'), { textContent: c.kind }));
+        if (c.kind && c.sub) sp.append(document.createTextNode(' · '));
+        if (c.sub) sp.append(document.createTextNode(c.sub));
+        bd.append(sp);
+      }
+      r.append(bd);
+      const x = el('button', 'x', '✕'); x.title = 'Quiet this until tomorrow'; x.onclick = () => needsHush([needsKey(c)]);
       r.append(x);
       w.append(r);
     }

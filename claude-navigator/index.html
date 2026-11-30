@@ -18312,15 +18312,32 @@ body { width: max-content !important; min-width: 0 !important; }
       const f = s.folderId && nodeOf(s.folderId);
       openWork(f).forEach(x => open.push({ x, s }));
     }
-    for (let i = 0; i < open.length && out.length < 30; i++) for (let j = i + 1; j < open.length; j++) {
-      const a = open[i], b = open[j];
-      if (a.s.id === b.s.id || botLike(a.x.name, b.x.name) < botThreshold('overlap')) continue;
-      out.push({ type: 'overlap', key: 'overlap:' + [a.x.id, b.x.id].sort().join(':'), kind: 'Same work?', title: `${a.s.name} and ${b.s.name}`, sub: `\u201c${a.x.name}\u201d \u00b7 \u201c${b.x.name}\u201d`, text: `${a.s.name} (\u201c${a.x.name}\u201d) and ${b.s.name} (\u201c${b.x.name}\u201d) look like they are on the same thing.`,
-        actions: [
-          { label: a.s.name, run: () => openStaff(a.s.id) },
-          { label: b.s.name, run: () => openStaff(b.s.id) },
-          { label: 'Ask', go: true, run: () => botAsk(`${a.s.name} is working on \u201c${a.x.name}\u201d${a.x.url ? ` (${a.x.url})` : ''} and ${b.s.name} on \u201c${b.x.name}\u201d${b.x.url ? ` (${b.x.url})` : ''}. Is this the same work? Who should own it, and what should the other one do?`) },
-        ] });
+    // Four people on one topic used to make six rows, because every pair was its own finding and each one
+    // spelled out both documents in full. They are one finding, so they are gathered into one: everything
+    // that looks like everything else is joined up, and the group is reported once.
+    {
+      const home = open.map((_, i) => i);
+      const root = i => { while (home[i] !== i) { home[i] = home[home[i]]; i = home[i]; } return i; };
+      for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) {
+        if (open[i].s.id === open[j].s.id) continue;
+        if (botLike(open[i].x.name, open[j].x.name) < botThreshold('overlap')) continue;
+        const ri = root(i), rj = root(j); if (ri !== rj) home[rj] = ri;
+      }
+      const groups = new Map();
+      for (let i = 0; i < open.length; i++) { const r = root(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(open[i]); }
+      for (const g of groups.values()) {
+        if (out.length >= 30) break;
+        const who = []; for (const m of g) if (!who.some(z => z.id === m.s.id)) who.push(m.s);
+        if (who.length < 2) continue;
+        const names = who.map(z => z.name), items = g.map(m => m.x);
+        const title = names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]} and ${names.length - 1} others`;
+        out.push({ type: 'overlap', key: 'overlap:' + items.map(x => x.id).sort().join(':'), kind: 'Same work?', title,
+          sub: items.map(x => x.name).slice(0, 3).join(' \u00b7 ') + (items.length > 3 ? ` \u00b7 and ${items.length - 3} more` : ''),
+          text: `${names.length === 2 ? `${names[0]} and ${names[1]} look` : `${names.length} people look`} like they are on the same thing: ${g.map(m => `${m.s.name} on \u201c${m.x.name}\u201d`).join(', ')}.`,
+          actions: who.slice(0, 3).map(z => ({ label: z.name, run: () => openStaff(z.id) })).concat([
+            { label: 'Ask', go: true, run: () => botAsk(`${g.map(m => `${m.s.name} is working on \u201c${m.x.name}\u201d${m.x.url ? ` (${m.x.url})` : ''}`).join(', and ')}. Is this the same work? Who should own it, and what should the others do?`) },
+          ]) });
+      }
     }
     // 4. New Claude artifacts not filed anywhere (made in the last week).
     const filed = new Set(items.map(x => normUrl(x.url || '')));
@@ -20819,7 +20836,9 @@ body { width: max-content !important; min-width: 0 !important; }
     try { doc.me = whoIAm(p.id, true); } catch (e) { /* no memory yet */ }
     try { doc.spend = { m: new Date().toISOString().slice(0, 7), mac: Math.round(fastCost(fastNow()) * 100) / 100, cap: fastCap() }; } catch (e) { /* the phone uses the usual limit */ }
     try { if (botAdvice.items && botAdvice.key === p.id + '|2|' + new Date().toDateString()) doc.advice = { at: botAdvice.at, items: botAdvice.items.slice(0, 3).map(i => ({ title: i.title, why: i.why })) }; } catch (e) { /* none today */ }
-    if (active) { doc.today = botSuggestions().slice(0, 20).map(sg => ({ type: sg.type, kind: sg.kind, text: sg.text, name: sg.name || '' })); doc.todayAt = Date.now(); }
+    // The phone shows the short form: a title it can read in one line and the detail under it. The long
+    // sentence goes too, because that is what the Chief of Staff reads when he asks about one of them.
+    if (active) { doc.today = botSuggestions().slice(0, 20).map(sg => ({ type: sg.type, kind: sg.kind, key: sg.key || '', title: sg.title || sg.text || '', sub: sg.sub || '', text: sg.text, name: sg.name || '' })); doc.todayAt = Date.now(); }
     // What his routines have told him and he has not read: the phone shows these at the top, as the Mac does,
     // and each profile gets its own. A note the app cannot place goes to every profile rather than nowhere.
     try { doc.notes = cosNotes.filter(x => !x.read && (() => { const w = rnoteWhose(x); return !w || w === p.id; })()).slice(-5).map(x => ({ id: x.id, at: x.at || 0, heading: String(x.heading || '').slice(0, 200), what: String(x.what || '').slice(0, 4000), from: x.from || '', routine: x.routine || '', link: x.link || '', needs: !!x.needs })); } catch (e) { /* none */ }
