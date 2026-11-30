@@ -136,7 +136,9 @@ final class Store: NSObject, ObservableObject, WKScriptMessageHandler, UIDocumen
         case "localGet": drive.local.warm(); drive.tell("driveLocal", ["ok": drive.local.ready])
         case "localAsk": if let id = body["id"] as? String, let ins = body["instructions"] as? String, let prompt = body["prompt"] as? String { drive.local.answer(id: id, instructions: String(ins.prefix(3000)), prompt: String(prompt.prefix(9000))) }
         // Fast answers: Claude's API on the fast model, and Granola asked directly
-        case "fastState": drive.tell("driveFastState", ["hasKey": drive.api.hasKey, "model": FastClaude.model, "granola": drive.gran.connected, "mail": drive.mail.emails])
+        // appVer rides along so Settings can show which build this is. Asked for every time something goes
+        // wrong and never to hand.
+        case "fastState": drive.tell("driveFastState", ["hasKey": drive.api.hasKey, "model": FastClaude.model, "granola": drive.gran.connected, "mail": drive.mail.emails, "appVer": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""])
         case "apiKey": drive.api.askForKey(from: topController()) { self.drive.tell("driveFastState", ["hasKey": self.drive.api.hasKey, "model": FastClaude.model, "granola": self.drive.gran.connected, "mail": self.drive.mail.emails]) }
         case "apiAsk":
             if let id = body["id"] as? String, let system = body["system"] as? String, let turns = body["turns"] as? [[String: String]] { drive.api.ask(id: id, system: system, turns: turns, maxTokens: (body["max"] as? Int) ?? 300, mail: (body["lookups"] as? Bool) == true ? drive.mail : nil) }

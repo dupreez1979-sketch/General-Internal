@@ -830,7 +830,13 @@
     const v = drive.voice || {}, sh = el('div', 'shade'); sh.style.zIndex = 21; sh.onclick = () => { ui.settings = false; render(); };
     const s2 = el('div', 'sheet vsheet'); s2.style.zIndex = 22; s2.style.maxHeight = '86%'; s2.append(el('div', 'grab'));
     { const hd = el('div', 'sec', 'Settings'); hd.style.cssText = 'display:flex;align-items:center;font-size:17px;text-transform:none;letter-spacing:0;color:var(--ink);margin:6px 6px 4px'; const x = el('button', 'ibtn', '✕'); x.style.cssText = 'margin-left:auto;width:34px;height:34px;font-size:15px'; x.onclick = () => { ui.settings = false; render(); }; hd.append(x); s2.append(hd); }
-    const opt = (title, sub, on, run) => { const b = el('button', 'card'); const tx = el('div', 'tx'); tx.append(el('b', '', title), el('span', 's', sub)); b.append(tx); if (on) b.append(el('span', 'badge', '✓')); b.onclick = run; s2.append(b); };
+    // kind: 'switch' for something you turn on and off, 'go' for something that opens, and the default for
+    // a thing that is either connected or not.
+    const opt = (title, sub, on, run, kind) => { const b = el('button', 'card'); const tx = el('div', 'tx'); tx.append(el('b', '', title), el('span', 's', sub)); b.append(tx);
+      if (kind === 'switch') b.append(el('span', 'badge ' + (on ? 'sw' : 'swoff'), on ? 'On' : 'Off'));
+      else if (kind === 'go') b.append(el('span', 'chev', '›'));
+      else if (on) b.append(el('span', 'badge', '✓'));
+      b.onclick = run; s2.append(b); };
     const u = useNow(), lim = apiLimit();
     // Being told when a routine has something. Shown plainly, because a phone that is not registered is
     // otherwise silent for no visible reason, which is how the first one went wrong.
@@ -852,41 +858,48 @@
       opt('Claude API key', fast.hasKey ? `Saved in this phone’s Keychain${fast.keyBad ? '. Claude did NOT accept it: tap to paste it again' : ''}. Fast model only (${fast.model || 'Claude Haiku 5.5'}).` : 'Not set. Tap to paste your key. It is kept in this phone’s Keychain.', fast.hasKey && !fast.keyBad, () => { fast.keyBad = false; send({ do: 'apiKey' }); });
       { const mon = ls.get('driveMail') !== 'off', n = fast.mail.length;
         opt('Email and calendar', fast.mailBusy ? 'Opening the sign-in…' : n ? (mon ? `Reading ${fast.mail.join(', ')}. It can look things up, never send or change. Nothing read is kept on this phone. Tap to pause.` : 'Signed in, but paused. Tap to use it.') : (fast.mailErr ? `Not signed in (${fast.mailErr}). Tap to try again.` : 'Not signed in. Tap to sign in to Microsoft, so questions about your email and calendar can be answered here.'), n > 0 && mon, () => { if (n) { ls.set('driveMail', mon ? 'off' : 'on'); return render(); } fast.mailBusy = true; fast.mailErr = ''; send({ do: 'mailConnect' }); render(); });
-        if (n) { const add = el('button', 'row', 'Add Another Email Account'); add.style.cssText = 'border:0;color:var(--muted)'; add.onclick = () => { fast.mailBusy = true; fast.mailErr = ''; send({ do: 'mailConnect' }); render(); }; s2.append(add);
+        if (n) { const add = el('button', 'act', 'Add another account'); add.onclick = () => { fast.mailBusy = true; fast.mailErr = ''; send({ do: 'mailConnect' }); render(); }; s2.append(add);
           if (fast.mailErr) s2.append(el('p', 'vtip', 'That sign-in did not finish: ' + fast.mailErr));
-          const dc = el('button', 'row', 'Sign Out of Email on This Phone'); dc.style.cssText = 'border:0;color:var(--muted)'; dc.onclick = () => { send({ do: 'mailDisconnect', email: '' }); fast.mail = []; render(); }; s2.append(dc); } }
+          const dc = el('button', 'act warn', 'Sign out of email here'); dc.onclick = () => { send({ do: 'mailDisconnect', email: '' }); fast.mail = []; render(); }; s2.append(dc); } }
       if (!fast.mail.length && fast.mailErr) s2.append(el('p', 'vtip', 'The sign-in did not finish: ' + fast.mailErr));
       const gon = ls.get('driveGran') !== 'off';
       opt('Meetings (Granola)', fast.granBusy ? 'Opening the sign-in…' : fast.granola ? (gon ? 'Connected. Meeting questions are answered from your notes. Nothing from a meeting is kept on this phone. Tap to pause.' : 'Connected, but paused. Tap to use it.') : (fast.granErr ? `Not connected (${fast.granErr}). Tap to try again.` : 'Not connected. Tap to sign in to Granola.'), fast.granola && gon, () => { if (fast.granola) { ls.set('driveGran', gon ? 'off' : 'on'); return render(); } fast.granBusy = true; fast.granErr = ''; send({ do: 'granConnect' }); render(); });
-      if (fast.granola) { const dc = el('button', 'row', 'Disconnect Granola from This Phone'); dc.style.cssText = 'border:0;color:var(--muted)'; dc.onclick = () => { send({ do: 'granDisconnect' }); fast.granola = false; render(); }; s2.append(dc); }
+      if (fast.granola) { const dc = el('button', 'act warn', 'Disconnect Granola here'); dc.onclick = () => { send({ do: 'granDisconnect' }); fast.granola = false; render(); }; s2.append(dc); }
     if (fast.hasKey) { s2.append(el('div', 'sec', 'Fast answers'));
       const on = ls.get('driveApi') !== 'off';
-        opt('Use Claude’s fast model', on ? `On. This month: ${u.n} question${u.n === 1 ? '' : 's'}, about US$${useCost(u).toFixed(2)}. Today: ${u.dn || 0} of ${lim}.` : 'Off. Nothing is sent to the API.', on, () => { ls.set('driveApi', on ? 'off' : 'on'); render(); });
-      opt('Limits', `US$${apiCap()} a month with your Mac, and ${lim} questions a day here. Tap to ${ui.setLimits ? 'hide' : 'see'}.`, false, () => { ui.setLimits = !ui.setLimits; render(); });
+        opt('Use Claude’s fast model', on ? `On. This month: ${u.n} question${u.n === 1 ? '' : 's'}, about US$${useCost(u).toFixed(2)}. Today: ${u.dn || 0} of ${lim}.` : 'Off. Nothing is sent to the API.', on, () => { ls.set('driveApi', on ? 'off' : 'on'); render(); }, 'switch');
+      opt('Limits', `US$${apiCap()} a month with your Mac, and ${lim} questions a day here. Tap to ${ui.setLimits ? 'hide' : 'see'}.`, false, () => { ui.setLimits = !ui.setLimits; render(); }, 'go');
       if (ui.setLimits) {
         opt(`Most in one month: US$${apiCap()}, shared with your Mac`, `So far this month: about US$${useCost(u).toFixed(2)} on this phone and US$${macSpent().toFixed(2)} on your Mac. Past the limit, the API is left alone until next month. Change the limit on your Mac, in Chief of Staff Settings.`, false, () => {});
         opt(`Most in one day: ${lim} questions`, 'Past this, the API is left alone until tomorrow. Tap to change.', false, () => { const steps = [50, 150, 400]; ls.set('apiDaily', String(steps[(steps.indexOf(lim) + 1) % steps.length])); render(); });
       } }
     s2.append(el('div', 'sec', 'Voice'));
-    opt('The voice that answers', `${v.phoneVoice || 'The phone’s voice'}. Free, and works with no signal. Tap to ${ui.setVoices ? 'hide the list' : 'choose another'}.`, false, () => { ui.setVoices = !ui.setVoices; if (ui.setVoices) send({ do: 'voiceGet' }); render(); });
+    opt('The voice that answers', `${v.phoneVoice || 'The phone’s voice'}. Free, and works with no signal. Tap to ${ui.setVoices ? 'hide the list' : 'choose another'}.`, false, () => { ui.setVoices = !ui.setVoices; if (ui.setVoices) send({ do: 'voiceGet' }); render(); }, 'go');
     if (ui.setVoices) {
-    const hear = el('button', 'btn', 'Hear It'); hear.style.margin = '0 6px 12px'; hear.onclick = () => send({ do: 'voiceTry' }); s2.append(hear);
+    const hear = el('button', 'act', 'Hear it'); hear.onclick = () => send({ do: 'voiceTry' }); s2.append(hear);
     for (const x of (v.voices || [])) { const r = el('button', 'row'); const nm = el('div', 'nm', x.name); nm.append(el('span', '', x.note)); r.append(nm); if (x.on) r.append(el('small', '', 'In use')); r.onclick = () => send({ do: 'voicePick', id: x.id }); s2.append(r); }
-    if (v.chosen) { const auto = el('button', 'row', 'Choose the Best One for Me'); auto.style.cssText = 'border:0;color:var(--muted)'; auto.onclick = () => send({ do: 'voicePick', id: '' }); s2.append(auto); }
+    if (v.chosen) { const auto = el('button', 'act', 'Choose the best one for me'); auto.onclick = () => send({ do: 'voicePick', id: '' }); s2.append(auto); }
       s2.append(el('p', 'vtip', 'Premium and Enhanced voices sound far more natural than Basic ones. Download one in the iPhone’s Settings, Accessibility, Spoken Content, Voices.'));
     }
-    { const on = ls.get('driveSounds') !== 'off'; opt('Sounds', on ? 'On. A soft sound when it listens, hears you, answers or makes something.' : 'Off. Voice only.', on, () => { ls.set('driveSounds', on ? 'off' : 'on'); if (!on) send({ do: 'chime', name: 'ready' }); render(); }); }
+    { const on = ls.get('driveSounds') !== 'off'; opt('Sounds', on ? 'On. A soft sound when it listens, hears you, answers or makes something.' : 'Off. Voice only.', on, () => { ls.set('driveSounds', on ? 'off' : 'on'); if (!on) send({ do: 'chime', name: 'ready' }); render(); }, 'switch'); }
+    { const openDrive = !!ui.setDrive;
+      s2.append(el('div', 'sec', 'Drive'));
+      opt('How Drive listens and talks', openDrive ? 'Tap to fold these away.' : `When your turn ends, interrupting, and answering on the phone. Now: ${({ 2.5: 'a short pause', 4: 'a pause', 7: 'a long pause' })[+(ls.get('drivePause') || 7)] || 'only when you say so'}.`, false, () => { ui.setDrive = !ui.setDrive; render(); }, 'go');
+      if (openDrive) {
     s2.append(el('div', 'sec', 'In Drive: when your turn ends'));
     { const cur = +(ls.get('drivePause') || 7); for (const [sec, title, sub] of [[2.5, 'After a short pause', 'About two seconds of silence.'], [4, 'After a pause', 'About four seconds. Room to think mid-sentence.'], [7, 'After a long pause', 'About seven seconds.'], [0, 'Only when I say so', 'It keeps listening until you say “over”, or press Done talking.']]) opt(title, sub, cur === sec, () => { ls.set('drivePause', String(sec)); send({ do: 'pause', seconds: sec }); render(); }); }
     s2.append(el('p', 'vtip', 'Whichever you choose, finishing with “over” or “that’s all” ends your turn straight away.'));
     s2.append(el('div', 'sec', 'In Drive: talking'));
-    { const on = ls.get('driveBarge') !== 'off'; opt('Let me interrupt by speaking', on ? 'On. Start talking, or say stop, and the answer stops.' : 'Off. Press Stop or Reply to cut in.', on, () => { ls.set('driveBarge', on ? 'off' : 'on'); send({ do: 'barge', on: !on }); render(); }); }
-    { const on = ls.get('driveLocal') !== 'off'; opt('Answer simple questions on the phone', !drive.local ? 'Not available on this phone, so everything goes to Claude.' : on ? 'On. Things like what is open, or Brief me, are answered at once.' : 'Off. Everything goes to Claude.', on && !!drive.local, () => { ls.set('driveLocal', on ? 'off' : 'on'); render(); }); }
+    { const on = ls.get('driveBarge') !== 'off'; opt('Let me interrupt by speaking', on ? 'On. Start talking, or say stop, and the answer stops.' : 'Off. Press Stop or Reply to cut in.', on, () => { ls.set('driveBarge', on ? 'off' : 'on'); send({ do: 'barge', on: !on }); render(); }, 'switch'); }
+    { const on = ls.get('driveLocal') !== 'off'; opt('Answer simple questions on the phone', !drive.local ? 'Not available on this phone, so everything goes to Claude.' : on ? 'On. Things like what is open, or Brief me, are answered at once.' : 'Off. Everything goes to Claude.', on && !!drive.local, () => { ls.set('driveLocal', on ? 'off' : 'on'); render(); }, 'switch'); }
+      } }
     s2.append(el('div', 'sec', 'Help'));
     s2.append(el('p', 'vtip', 'If something is not working, run the checks and paste the result to Claude.'));
-      const rc = el('button', 'btn', fast.checks ? 'Run Checks Again' : 'Run Checks'); rc.style.margin = '6px 6px 8px'; rc.onclick = () => { rc.disabled = true; runChecks(rc); }; s2.append(rc);
-    { const lg = el('button', 'btn', 'Copy Drive Log'); lg.style.margin = '0 6px 12px'; lg.onclick = () => { const t = driveLogText(); send({ do: 'copy', text: t }); try { navigator.clipboard.writeText(t).catch(() => {}); } catch (e) { /* the phone copies it */ } lg.textContent = 'Copied. Paste it to Claude.'; }; s2.append(lg); }
+      const rc = el('button', 'act', fast.checks ? 'Run the checks again' : 'Run the checks'); rc.onclick = () => { rc.disabled = true; runChecks(rc); }; s2.append(rc);
+    { const lg = el('button', 'act', 'Copy the Drive log'); lg.onclick = () => { const t = driveLogText(); send({ do: 'copy', text: t }); try { navigator.clipboard.writeText(t).catch(() => {}); } catch (e) { /* the phone copies it */ } lg.textContent = 'Copied. Paste it to Claude.'; }; s2.append(lg); }
       if (fast.checks) { const pre = el('p', 'vtip', 'Copied. Paste it to Claude.\n\n' + fast.checks); pre.style.whiteSpace = 'pre-wrap'; s2.append(pre); }
+    // Which build this is. Asked for every time something goes wrong, and never to hand.
+    s2.append(el('div', 'ver', fast.appVer ? `Chief of Staff ${fast.appVer}` : 'Chief of Staff'));
     return [sh, s2];
   }
   function viewDrive() {
