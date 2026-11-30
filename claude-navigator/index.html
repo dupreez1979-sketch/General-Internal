@@ -139,6 +139,21 @@
   .seg .tb.on { background: var(--win); color: var(--text); box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.1); }
   .btn-primary { background: var(--accent); color: var(--accent-text); border: 0; border-radius: var(--r-control); padding: var(--sp-1) var(--sp-3h); font-weight: var(--fw-medium); }
   .btn { background: var(--win); border: .5px solid var(--line); border-radius: var(--r-control); padding: var(--sp-1) var(--sp-3h); box-shadow: 0 .5px 1px rgba(0,0,0,.1); }
+  /* ---------- Being pressed ----------
+     There was one :active rule in the whole app, on the toolbar buttons. Everything else did its job in
+     silence, so a press that worked felt like a press that missed, and the hand goes back to do it again.
+     One rule, every button in the app: it darkens and sinks a hair while the mouse is down. It is quick
+     enough not to be noticed as an animation and plain enough to be felt. Nothing that is disabled moves. */
+  .btn:active:not(:disabled), .btn-primary:active:not(:disabled), button.brow:active:not(:disabled),
+  .mail-f:active, .cal-acts .btn:active:not(:disabled), .menu button:active:not(:disabled),
+  dialog button:active:not(:disabled), .dock-b:active, .app-tile:active, .lt:active {
+    filter: brightness(.93); transform: translateY(.5px);
+  }
+  .btn-primary:active:not(:disabled) { filter: brightness(.88); }
+  .btn:active:not(:disabled) { box-shadow: inset 0 1px 2px rgba(0,0,0,.12); }
+  /* A press is felt the instant the mouse goes down, so nothing here is given a transition on the way in. */
+  .btn, .btn-primary, .tb, .mail-f, .dock-b, .app-tile { transition: filter .12s ease-out, transform .12s ease-out; }
+  .btn:active, .btn-primary:active, .tb:active, .mail-f:active, .dock-b:active, .app-tile:active { transition: none; }
 
   /* ---------- Main ---------- */
   #main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--win); position: relative; }
@@ -1534,7 +1549,11 @@
   dialog.cal-evdlg p.hint { clear: both; margin: var(--sp-2) 0 0 80px; position: static; }
   dialog.mail-sigdlg.cal-evdlg > p.hint { margin: 0 0 var(--sp-2h); padding: 0; text-align: left; text-indent: 0; }          /* (the sheets built on the meeting form: their one line of explanation starts under the title) */
   dialog.cal-evdlg:not([open]) { display: none; }
-  dialog.cal-evdlg .row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: var(--sp-2h); margin: 0 0 var(--sp-2); font-size: var(--fs-body); color: var(--muted); }
+  /* The form rows borrow the name .row from the folder tree, where a row is one line of a list and is held
+     at 28px with no wrapping. A meeting with a dozen people on it needs three lines of names, and the row
+     stayed 28px tall while its contents grew, so the free-time line underneath was drawn straight through
+     them. These rows grow with what is in them. */
+  dialog.cal-evdlg .row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: var(--sp-2h); margin: 0 0 var(--sp-2); font-size: var(--fs-body); color: var(--muted); height: auto; min-height: 28px; white-space: normal; }
   dialog.cal-evdlg .row.top { align-items: start; }
   dialog.cal-evdlg .row[hidden] { display: none; }
   dialog.cal-evdlg .row input:not([type="checkbox"]), dialog.cal-evdlg .row select, dialog.cal-evdlg .row textarea { font: inherit; font-size: var(--fs-body); padding: var(--sp-1h) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--win); color: var(--text); box-sizing: border-box; width: 100%; }
@@ -15022,7 +15041,13 @@ body { width: max-content !important; min-width: 0 !important; }
         if (!ev.isCancelled && !ev.isOrganizer && ev.kind !== 'meetingCancelled' && !/^meeting(Accepted|Declined|TentativelyAccepted)$/.test(ev.kind)) {
           for (const [how, label, key] of [['accept', 'Accept', 'accepted'], ['tentativelyAccept', 'Tentative', 'tentativelyAccepted'], ['decline', 'Decline', 'declined']]) {
             const b = document.createElement('button'); b.className = 'btn' + (resp === key ? ' on' : ''); b.textContent = label; b.title = `${label}, and tell the organiser`;
-            b.addEventListener('click', () => { b.disabled = true; mailInviteAnswer(m._acc || s.acc, d, how); });
+            // Telling the organiser takes a moment. A button that only greys out reads as broken, so it says
+            // what it is doing, and the other two go quiet rather than inviting a second press.
+            b.addEventListener('click', () => {
+              b.disabled = true; b.textContent = how === 'accept' ? 'Accepting\u2026' : how === 'decline' ? 'Declining\u2026' : 'Replying\u2026';
+              for (const o of bar.querySelectorAll('button')) if (o !== b) o.disabled = true;
+              mailInviteAnswer(m._acc || s.acc, d, how);
+            });
             bar.appendChild(b);
           }
         }

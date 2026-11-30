@@ -12366,7 +12366,13 @@ body { width: max-content !important; min-width: 0 !important; }
         if (!ev.isCancelled && !ev.isOrganizer && ev.kind !== 'meetingCancelled' && !/^meeting(Accepted|Declined|TentativelyAccepted)$/.test(ev.kind)) {
           for (const [how, label, key] of [['accept', 'Accept', 'accepted'], ['tentativelyAccept', 'Tentative', 'tentativelyAccepted'], ['decline', 'Decline', 'declined']]) {
             const b = document.createElement('button'); b.className = 'btn' + (resp === key ? ' on' : ''); b.textContent = label; b.title = `${label}, and tell the organiser`;
-            b.addEventListener('click', () => { b.disabled = true; mailInviteAnswer(m._acc || s.acc, d, how); });
+            // Telling the organiser takes a moment. A button that only greys out reads as broken, so it says
+            // what it is doing, and the other two go quiet rather than inviting a second press.
+            b.addEventListener('click', () => {
+              b.disabled = true; b.textContent = how === 'accept' ? 'Accepting\u2026' : how === 'decline' ? 'Declining\u2026' : 'Replying\u2026';
+              for (const o of bar.querySelectorAll('button')) if (o !== b) o.disabled = true;
+              mailInviteAnswer(m._acc || s.acc, d, how);
+            });
             bar.appendChild(b);
           }
         }
