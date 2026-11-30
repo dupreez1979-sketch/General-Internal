@@ -4,7 +4,7 @@
 // Canva, design systems) works exactly as it does in the browser.
 
 const {
-  app, BrowserWindow, ipcMain, shell, Menu, clipboard, session, systemPreferences, webContents, dialog, net, screen, webFrameMain, safeStorage, nativeImage,
+  app, BrowserWindow, ipcMain, shell, Menu, clipboard, session, systemPreferences, webContents, dialog, net, screen, webFrameMain, safeStorage, nativeImage, powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -1774,11 +1774,50 @@ ipcMain.handle('outbox-op', own(op => offline.opAdd(op)));
 ipcMain.handle('outbox-op-remove', own(id => offline.opRemove(String(id))));
 ipcMain.handle('outbox-flush', own(skip => offline.flush(Array.isArray(skip) ? skip.map(String) : [])));
 // An email joins the waiting list only on a real press of Send: the same check as sending straight away.
-ipcMain.handle('outbox-queue', async (e, id) => {
+// A time may ride with that press. The press is what authorises the send, and it authorises it for the
+// moment he picked, so a scheduled send goes through exactly the same door as an immediate one and there is
+// no second way in. Nothing automatic reaches here: the click is measured against the system pointer.
+ipcMain.handle('outbox-queue', async (e, id, sendAt) => {
   if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
-  if (!(await sawSendClick(e, 'outbox'))) return { ok: false, error: 'An email is only sent when you press Send yourself' };
-  return offline.queue(String(id));
+  const sel = sendAt ? '.mail-when [data-x="set"]' : 'outbox';
+  if (!(await sawSendClick(e, sel))) return { ok: false, error: 'An email is only sent when you press Send yourself' };
+  const r = offline.queue(String(id), sendAt);
+  if (r.ok) sendWake();
+  return r;
 });
+// Changing the time on one already waiting: a fresh press, through the same door.
+ipcMain.handle('outbox-reschedule', async (e, id, sendAt) => {
+  if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
+  if (!(await sawSendClick(e, '.mail-when [data-x="set"]'))) return { ok: false, error: 'A time is only set when you press it yourself' };
+  const r = offline.reschedule(String(id), sendAt);
+  if (r.ok) sendWake();
+  return r;
+});
+ipcMain.handle('outbox-scheduled', own(() => ({ ok: true, list: offline.scheduled(), next: offline.nextDue() })));
+// The app sleeps until the next one is due rather than asking every minute. It also looks on waking from
+// sleep and on starting, because a Mac that was shut through 8am has to catch up.
+let dueTimer = null;
+function sendWake() {
+  clearTimeout(dueTimer); dueTimer = null;
+  let at = 0; try { at = offline.nextDue(); } catch (e) { at = 0; }
+  if (!at) return;
+  // setTimeout cannot be trusted past about 24 days, so a far one is looked at again in a day.
+  const wait = Math.max(1000, Math.min(at - Date.now(), 20 * 36e5));
+  dueTimer = setTimeout(() => { dueTimer = null; sendDue(); }, wait);
+}
+async function sendDue() {
+  try {
+    const at = offline.nextDue();
+    if (at && at <= Date.now() + 2000) {
+      const rep = await offline.flush([]);
+      // The window does the telling, with the same notifications as everything else in the app, so a send
+      // and a routine note look alike and a click opens the right place.
+      try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('outbox-ran', { went: (rep && rep.went) || [], failed: (rep && rep.failed) || [] }); } catch (e) { /* no window */ }
+    }
+  } catch (e) { /* looked at again on the next wake */ }
+  sendWake();
+}
+app.whenReady().then(() => { setTimeout(sendDue, 15e3); try { powerMonitor.on('resume', () => setTimeout(sendDue, 4000)); } catch (e) { /* no power events */ } });
 // The File menu's Work Offline carries a tick while it is on (the window says whenever it changes; a click on the
 // item flips the tick by itself first, so it is always set back to what is true).
 ipcMain.on('off-state', (e, on) => { if (!fromOwnWindow(e)) return; try { const it = Menu.getApplicationMenu().getMenuItemById('work-offline'); if (it) it.checked = !!on; } catch (err) { /* no menu yet */ } });

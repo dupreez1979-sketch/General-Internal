@@ -105,9 +105,47 @@ function fileRemove(id, fid) { const it = find(id); if (!it || it.status === 'qu
 function fileBytes(id, fid) { try { return fs.readFileSync(path.join(fileDir(String(id)), path.basename(String(fid)))).toString('base64'); } catch (e) { return ''; } }
 function fileOpen(id, fid) { const it = find(id), f = it && (it.files || []).find(x => x.id === String(fid)); if (!f) return { ok: false, error: 'That file is no longer on the message' }; try { return copyOut(path.join(fileDir(it.id), f.id), f.name); } catch (e) { return { ok: false, error: String(e.message || e) }; } }
 // Called by main.js only after it has seen a real press of Send.
-function queue(id) { const it = find(id); if (!it) return { ok: false, error: 'That message is no longer here' }; if (!it.to.length && !it.cc.length && !it.bcc.length) return { ok: false, error: 'Add someone to send it to' }; it.status = 'queued'; it.armed = true; it.error = ''; it.queuedAt = Date.now(); save(); return { ok: true, box: view() }; }
+// A time may come with the press. That press is the authorisation, and it carries to the moment he chose:
+// one named message, to the people named on it, at that time. Nothing else can set a time.
+const SOON_MS = 2 * 60e3, FAR_MS = 90 * 864e5;
+function sendAtOf(v) {
+  if (v === undefined || v === null || v === '' || v === false) return 0;
+  const t = typeof v === 'number' ? v : Date.parse(String(v));
+  if (!t || !isFinite(t)) return -1;
+  return t;
+}
+function queue(id, sendAt) {
+  const it = find(id); if (!it) return { ok: false, error: 'That message is no longer here' };
+  if (!it.to.length && !it.cc.length && !it.bcc.length) return { ok: false, error: 'Add someone to send it to' };
+  const at = sendAtOf(sendAt);
+  if (at === -1) return { ok: false, error: 'That is not a time I can read' };
+  if (at) {
+    const now = Date.now();
+    if (at < now + SOON_MS) return { ok: false, error: 'Choose a time at least two minutes from now, or send it now' };
+    if (at > now + FAR_MS) return { ok: false, error: 'The furthest ahead an email can wait is 90 days' };
+  }
+  it.status = 'queued'; it.armed = true; it.error = ''; it.queuedAt = Date.now();
+  if (at) { it.sendAt = at; it.heldBy = 'mac'; } else { delete it.sendAt; delete it.heldBy; }
+  save(); return { ok: true, box: view() };
+}
+// Changing the time on something already waiting. It is a fresh press, so it comes through the same door.
+function reschedule(id, sendAt) {
+  const it = find(id); if (!it) return { ok: false, error: 'That message is no longer here' };
+  if (it.status === 'sending') return { ok: false, error: 'It is being sent' };
+  if (!it.sendAt) return { ok: false, error: 'That one is not waiting for a time' };
+  return queue(id, sendAt);
+}
+// Everything waiting for a time, soonest first, for the folder.
+const scheduled = () => load().items.filter(x => x.sendAt && x.status !== 'draft').sort((a, b) => a.sendAt - b.sendAt);
+// When the next one is due, so the app can sleep until then instead of asking every minute.
+function nextDue() {
+  const list = scheduled().filter(x => x.status === 'queued');
+  return list.length ? list[0].sendAt : 0;
+}
 function opRemove(id) { const b = load(); b.ops = b.ops.filter(o => o.id !== String(id)); save(); return { ok: true, box: view() }; }
-function unqueue(id) { const it = find(id); if (!it || it.status === 'sending') return { ok: false, error: 'It is being sent' }; it.status = 'draft'; it.armed = false; it.error = ''; save(); return { ok: true, box: view() }; }
+// Cancelling puts it back in Drafts with everything on it, and drops the time with the authorisation. It
+// never deletes: a message he wrote is his, and a cancel that loses the words is worse than no cancel.
+function unqueue(id) { const it = find(id); if (!it || it.status === 'sending') return { ok: false, error: 'It is being sent' }; it.status = 'draft'; it.armed = false; it.error = ''; delete it.sendAt; delete it.heldBy; save(); return { ok: true, box: view() }; }
 function opAdd(op) {
   const b = load(); if (!op || !['move', 'patch', 'delete', 'event'].includes(op.kind)) return { ok: false, error: 'Not a change that can wait' };
   const method = String(op.method || '').toUpperCase(), p = String(op.path || '');
@@ -161,8 +199,12 @@ async function flush(skip) {
       if (op.kind === 'event') { if (r.ok) rep.events++; else rep.failed.push({ what: `The meeting \u201c${(op.body && op.body.subject) || ''}\u201d`, error: r.error || 'It could not be made. Make it again in the calendar.' }); }
       else if (r.ok || gone(r)) rep.changes++; else rep.failed.push({ what: 'A change to an email', error: r.error || 'It could not be made' });
     }
+    const now0 = Date.now();
     for (const it of rep.stopped ? [] : b.items.slice()) {
       if ((skip || []).includes(it.id) || it.status === 'failed' || it.status === 'sending') continue;
+      // Waiting for its hour. It is left exactly as it is: not touched, not turned back into a draft, and
+      // not counted as anything that went wrong.
+      if (it.sendAt && it.sendAt > now0 && it.status === 'queued') { rep.waiting = (rep.waiting || 0) + 1; continue; }
       const sending = it.status === 'queued' && it.armed === true;
       if (it.status === 'queued' && !sending) { it.status = 'draft'; save(); }
       const fail = (r, msg) => { if (netDown(r) || (r && r.net)) { rep.stopped = true; return true; } it.status = 'failed'; it.armed = false; it.error = msg || (r && r.error) || 'It could not be sent'; save(); rep.failed.push({ what: it.subject || '(No subject)', error: it.error }); return false; };
@@ -176,9 +218,10 @@ async function flush(skip) {
       // Sent once: marked first, so a crash at this moment can never lead to a second copy going by itself.
       it.status = 'sending'; save();
       const [own, bx] = String(it.acc).split('>');
+      const late = it.sendAt ? Math.max(0, Date.now() - it.sendAt) : 0;
       const sn = await accounts.send(own, p.id, bx || '');
       maillog.add({ kind: 'outbox', acc: own, ok: !!sn.ok, error: sn.ok ? '' : sn.error });
-      if (sn.ok) { itemRemove(it.id); rep.sent++; continue; }
+      if (sn.ok) { if (it.sendAt) (rep.went = rep.went || []).push({ subject: it.subject || '(No subject)', to: (it.to[0] && (it.to[0].emailAddress || {}).name) || (it.to[0] && (it.to[0].emailAddress || {}).address) || '', late }); itemRemove(it.id); rep.sent++; continue; }
       if (netDown(sn)) { it.status = 'failed'; it.armed = false; it.error = 'The connection dropped while this was being sent. Check Sent Items before sending it again.'; save(); rep.failed.push({ what: it.subject || '(No subject)', error: it.error }); rep.stopped = true; break; }
       fail(sn);
     }
@@ -187,4 +230,4 @@ async function flush(skip) {
   return Object.assign(rep, { box: view() });
 }
 
-module.exports = { get, put, has, listGet, listPut, listMerge, attKeep, attOpen, size, tidy, clear, view, itemSave, itemRemove, fileAdd, fileRemove, fileBytes, fileOpen, queue, unqueue, opAdd, opRemove, flush };
+module.exports = { get, put, has, listGet, listPut, listMerge, attKeep, attOpen, size, tidy, clear, view, itemSave, itemRemove, fileAdd, fileRemove, fileBytes, fileOpen, queue, reschedule, unqueue, scheduled, nextDue, opAdd, opRemove, flush };
