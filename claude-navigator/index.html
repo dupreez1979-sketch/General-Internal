@@ -968,13 +968,12 @@
   dialog.mail-when .wc label { display: grid; gap: 2px; font-size: var(--fs-caption); color: var(--muted); }
   dialog.mail-when .wc input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--win); color: var(--text); }
   dialog.mail-when .wn { color: var(--warn, var(--muted)); }
-  dialog.mail-whenlist .wl { display: grid; gap: var(--sp-2); max-height: 50vh; overflow: auto; }
-  dialog.mail-whenlist .wrow { display: grid; gap: 2px; padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-md); }
-  dialog.mail-whenlist .wrow.fail { border-color: var(--bad, #99351E); }
-  dialog.mail-whenlist .wrow b { font-size: var(--fs-body); }
-  dialog.mail-whenlist .wrow .w { font-size: var(--fs-body); }
-  dialog.mail-whenlist .wrow .b { font-size: var(--fs-caption); color: var(--muted); }
-  dialog.mail-whenlist .wa { display: flex; gap: var(--sp-1); margin-top: var(--sp-1); }
+  .later-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: var(--sp-2) 0 0; padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--soft, rgba(0,0,0,.04)); }
+  .later-bar.fail { border-color: var(--bad, #99351E); }
+  .later-bar b { font-size: var(--fs-body); }
+  .later-bar .b { font-size: var(--fs-caption); color: var(--muted); flex: 1; min-width: 0; }
+  .later-bar button { font: inherit; font-size: var(--fs-caption); border: 1px solid var(--line); background: var(--win); color: var(--text); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .later-bar button.warn { color: var(--bad, #99351E); }
   dialog.mail-probe .pl { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; background: var(--soft, rgba(0,0,0,.05)); border-radius: var(--r-md); padding: var(--sp-2); max-height: 40vh; overflow: auto; margin: var(--sp-2) 0; }
   .mail-read.pop.min .mail-popbar, .mail-compose.min .mc-bar { flex-wrap: nowrap; height: 38px; padding: 0 var(--sp-3); border: 0; }
   .mail-read.pop.min .mail-popbar > :not(.lights):not(.min-t), .mail-compose.min .mc-bar > :not(.lights):not(.min-t) { display: none !important; }
@@ -13267,8 +13266,30 @@ body { width: max-content !important; min-width: 0 !important; }
     return offNo();
   }
   const offNetDown = r => r && !r.ok && r.status === 0 && !r.timeout && !r.needsSignIn && /No internet|could not be reached|ERR_INTERNET|ERR_NAME_NOT|ERR_NETWORK|ERR_CONNECTION|fetch failed/i.test(String(r.error || ''));
+  // Waiting messages, as the list wants them. The id is the draft's own id in Outlook, so clicking one
+  // opens the real email rather than a copy of it.
+  const LATER_FOLDER = 'later-scheduled';
+  function laterRows(acc) {
+    return (laterBox.list || []).filter(it => String(it.acc).split('>')[0] === String(acc).split('>')[0]).map(it => ({
+      id: it.serverId || it.id, _later: it.id, isDraft: true, isRead: true,
+      subject: it.subject || '(No subject)',
+      from: { emailAddress: { name: (mailAccById(acc) || {}).name || '', address: (mailAccById(acc) || {}).email || '' } },
+      toRecipients: (it.to || []).concat(it.cc || []),
+      receivedDateTime: new Date(it.sendAt || it.queuedAt || it.at || Date.now()).toISOString(),
+      hasAttachments: false, flag: { flagStatus: 'notFlagged' },
+      importance: it.status === 'failed' ? 'high' : 'normal',
+      bodyPreview: `${it.status === 'failed' ? `Not sent: ${it.error || 'open it and try again'}` : laterWhen(it.sendAt)} \u00b7 ${String(it.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)}`,
+    }));
+  }
   const mailApi = async (id, req) => {
     req = req || {};
+    // The Scheduled folder is this app's own, so its list is answered here rather than asked of Microsoft.
+    { const f = /^\/me\/mailFolders\/([^\/]+)\/messages/.exec(String(req.path || ''));
+      if (f && decodeURIComponent(f[1]) === LATER_FOLDER) {
+        if (String(req.method || 'GET').toUpperCase() !== 'GET') return { ok: false, status: 0, error: 'That cannot be done in Scheduled' };
+        await laterLoad();
+        return { ok: true, status: 200, data: { value: laterRows(id) } };
+      } }
     if (!offApp()) return mailApiNet(id, req);
     const method = String(req.method || 'GET').toUpperCase(), path = String(req.path || ''), mp = offMsgPath(path);
     if (mp && isLocalId(mp.id)) return offLocal(id, method, mp, req);
@@ -13345,7 +13366,8 @@ body { width: max-content !important; min-width: 0 !important; }
     off.auto && !off.manual ? { label: 'Try the Connection Again', run: () => offProbe(true) } : null,
     '-',
     { label: `Show the Outbox${offCount() ? ` (${offCount()})` : ''}`, run: () => offOutbox() },
-    { label: `Scheduled${laterCount() ? ` (${laterCount()})` : ''}`, run: () => laterOpen() },
+    { label: `Scheduled${laterCount() ? ` (${laterCount()})` : ''}`, run: () => laterGo() },
+    { label: 'Can Microsoft Hold One?\u2026', run: () => probeOpen() },
     { label: 'Keep Mail for Offline Now', disabled: offIs() || !!off.keep, run: () => offKeep(true) },
     { label: `Mail last kept ${offAgo(off.keptAt)}`, disabled: true },
   ].filter(Boolean);
@@ -13592,6 +13614,10 @@ body { width: max-content !important; min-width: 0 !important; }
     const byName = n => ({ 'inbox': 'inbox', 'drafts': 'drafts', 'sent items': 'sentitems', 'sent': 'sentitems', 'archive': 'archive', 'deleted items': 'deleteditems', 'junk email': 'junkemail', 'junk e-mail': 'junkemail', 'outbox': 'outbox' }[n.toLowerCase()] || '');
     const list = (r.data.value || []).filter(f => !MAIL_HIDE.test(f.displayName)).map(f => Object.assign(f, { wk: wk[f.id] || (Object.values(wk).includes(byName(f.displayName)) ? '' : byName(f.displayName)) }));
     list.sort((a, b) => { const x = MAIL_ORDER.indexOf(a.wk), y = MAIL_ORDER.indexOf(b.wk); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.displayName.localeCompare(b.displayName); });
+    // Scheduled goes in under Drafts, as a folder like any other. The messages in it are real drafts in
+    // Outlook, so opening one opens the real thing; what this app adds is only the time it goes.
+    { const at = list.findIndex(f => f.wk === 'drafts');
+      list.splice(at < 0 ? list.length : at + 1, 0, { id: LATER_FOLDER, displayName: 'Scheduled', wk: 'laterq', totalItemCount: 0, childFolderCount: 0 }); }
     mailUi.folders[acc.id] = { list };
   }
   async function mailLoadKids(acc, f) {
@@ -13979,7 +14005,7 @@ body { width: max-content !important; min-width: 0 !important; }
     return laterBox.list;
   }
   const laterCount = () => laterBox.list.filter(x => x.status !== 'failed').length;
-  function laterPaint() { laterLoad().then(() => { try { offPaint(); } catch (e) { /* not showing */ } if (laterBox.open && laterBox.open.isConnected) laterFill(laterBox.open); }); }
+  function laterPaint() { laterLoad().then(() => { try { offPaint(); } catch (e) { /* not showing */ } try { if (mailOn() && mailState.sel && mailState.sel.folder === LATER_FOLDER) mailLoadMessages(true); } catch (e) { /* not showing */ } }); }
   const laterWho = it => ((it.to || [])[0] || {}).emailAddress && (((it.to || [])[0].emailAddress.name) || ((it.to || [])[0].emailAddress.address)) || 'someone';
   function laterWhen(at) {
     const d = new Date(at), now = new Date(), day = new Date(now); day.setHours(0, 0, 0, 0);
@@ -13987,38 +14013,25 @@ body { width: max-content !important; min-width: 0 !important; }
     const t = d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
     return at < Date.now() ? `Due ${t}, waiting for this Mac` : days === 0 ? `Today, ${t}` : days === 1 ? `Tomorrow, ${t}` : days < 7 ? `${d.toLocaleDateString('en-AU', { weekday: 'long' })}, ${t}` : `${d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}, ${t}`;
   }
-  function laterFill(d) {
-    const box = d.querySelector('.wl'); if (!box) return;
-    box.replaceChildren();
-    const list = laterBox.list;
-    if (!list.length) { box.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Nothing is waiting. Write an email and press the arrow beside Send to choose a time.' })); return; }
-    for (const it of list) {
-      const r = document.createElement('div'); r.className = 'wrow' + (it.status === 'failed' ? ' fail' : '');
-      const when = Object.assign(document.createElement('b'), { textContent: it.status === 'failed' ? 'Did not go' : laterWhen(it.sendAt) });
-      const who = Object.assign(document.createElement('span'), { className: 'w', textContent: `${it.subject || '(No subject)'} \u00b7 to ${laterWho(it)}` });
-      const by = Object.assign(document.createElement('span'), { className: 'b', textContent: it.status === 'failed' ? (it.error || 'It could not be sent') : 'Held by this Mac, so it needs the Mac awake' });
-      const acts = document.createElement('div'); acts.className = 'wa';
-      const btn = (label, run, primary) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: primary ? 'btn-primary' : 'btn', textContent: label }); b.addEventListener('click', run); acts.appendChild(b); return b; };
-      if (it.status !== 'failed') btn('Change the time', () => whenCard(it.sendAt, async at => {
-        const q = await window.navigatorApp.outboxReschedule(it.id, at);
-        if (!q || !q.ok) return toast((q && q.error) || 'Press Set the Time again.');
-        if (q.box) off.box = q.box;
-        toast(`Moved to ${WHEN_FMT(at)}.`); laterPaint();
-      }));
-      btn('Cancel', async () => {
-        if (!(await askOk('Stop this one from being sent?\nIt goes back to Drafts with everything on it, and nothing is sent.', { ok: 'Stop It' }))) return;
-        const q = await window.navigatorApp.outboxUnqueue(it.id);
-        if (!q || !q.ok) return toast((q && q.error) || 'It is already being sent. Check Sent Items.');
-        if (q.box) off.box = q.box;
-        try { await window.navigatorApp.outboxRemove(it.id); } catch (e) { /* it stays in the Outbox as a draft */ }
-        toast('Back in Drafts. Nothing was sent.'); laterPaint();
-      });
-      r.append(when, who, by, acts);
-      box.appendChild(r);
-    }
+  // A mailbox signing him out is told once, when it happens. It is not a suggestion he can take or leave:
+  // nothing works until he does it, and he will not think to look in Mail for a red mark.
+  const SIGN_TOLD = 'claudeNavigator.signTold';
+  function signWatch() {
+    try {
+      let told = {}; try { told = JSON.parse(ls.get(SIGN_TOLD)) || {}; } catch (e) { told = {}; }
+      const out = (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared).map(z => z.id);
+      for (const a of (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared)) {
+        if (told[a.id]) continue;
+        told[a.id] = Date.now();
+        notify('mail', 'signin:' + a.id, `${a.email || 'A mailbox'} has signed you out`, 'No mail, calendar or briefing from it until you sign in again. Press to do it.', () => { if (currentApp !== 'mail' && !sideHas('mail')) setApp('mail'); setTimeout(() => mailAddAccount(null, a.more), 300); });
+      }
+      for (const k of Object.keys(told)) if (!out.includes(k)) delete told[k];     // signed back in: ready to tell him again next time
+      ls.set(SIGN_TOLD, JSON.stringify(told));
+    } catch (e) { /* the strip still shows it */ }
   }
+  setInterval(signWatch, 5 * 60e3); setTimeout(signWatch, 30e3);
   // ---------- Can Microsoft hold one for us? ----------
-  // Everything above sends from this Mac, so a timed send needs the Mac awake. Exchange can hold a message
+  // Everything else sends from this Mac, so a timed send needs the Mac awake. Exchange can hold a message
   // itself, through the property Outlook's old delay delivery uses, but Microsoft does not document that
   // for Graph, and nobody I could find would say where a held message sits or whether it can be called
   // back. Reading about it is not knowing. This asks his own mailbox, once, with one message to him alone.
@@ -14080,32 +14093,15 @@ body { width: max-content !important; min-width: 0 !important; }
     });
     return d;
   }
-  function laterOpen() {
-    const d = mailDlg('mail-whenlist', '<h2>Scheduled</h2><div class="wl"></div><div class="dlg-actions"><button class="btn" data-x="probe" title="Find out whether Microsoft can hold a message, so a timed send works with this Mac shut">Can Microsoft Hold One?</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="close">Done</button></div>');
-    d.querySelector('[data-x="probe"]').addEventListener('click', () => { d.close(); probeOpen(); });
-    laterBox.open = d;
-    d.querySelector('[data-x="close"]').addEventListener('click', () => d.close());
-    d.addEventListener('close', () => { laterBox.open = null; });
-    laterFill(d); laterLoad().then(() => laterFill(d));
-    return d;
+  // Open the Scheduled folder of the mailbox he is in, the same as choosing any other folder.
+  function laterGo() {
+    const a = (mailState.sel && mailState.sel.acc !== '*' && mailState.sel.acc) || ((mailVisible().filter(x => !x.needsSignIn && !x.shared)[0]) || {}).id;
+    if (!a) return toast('No mailbox is signed in.');
+    if (currentApp !== 'mail' && !sideHas('mail')) setApp('mail');
+    mailState.sel = { acc: a, folder: LATER_FOLDER, name: 'Scheduled' }; mailUi.search = ''; mailSave(); mailSideRender();
+    // After a tick, so a read of the folder he was in that is still in the air does not land last and win.
+    setTimeout(() => mailLoadMessages(true), 0);
   }
-  // A mailbox signing him out is told once, when it happens. It is not a suggestion he can take or leave:
-  // nothing works until he does it, and he will not think to look in Mail for a red mark.
-  const SIGN_TOLD = 'claudeNavigator.signTold';
-  function signWatch() {
-    try {
-      let told = {}; try { told = JSON.parse(ls.get(SIGN_TOLD)) || {}; } catch (e) { told = {}; }
-      const out = (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared).map(z => z.id);
-      for (const a of (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared)) {
-        if (told[a.id]) continue;
-        told[a.id] = Date.now();
-        notify('mail', 'signin:' + a.id, `${a.email || 'A mailbox'} has signed you out`, 'No mail, calendar or briefing from it until you sign in again. Press to do it.', () => { if (currentApp !== 'mail' && !sideHas('mail')) setApp('mail'); setTimeout(() => mailAddAccount(null, a.more), 300); });
-      }
-      for (const k of Object.keys(told)) if (!out.includes(k)) delete told[k];     // signed back in: ready to tell him again next time
-      ls.set(SIGN_TOLD, JSON.stringify(told));
-    } catch (e) { /* the strip still shows it */ }
-  }
-  setInterval(signWatch, 5 * 60e3); setTimeout(signWatch, 30e3);
   // What went while he was not watching. A success is said once and forgotten; a failure is said and then
   // stays in Scheduled until he deals with it, because a send that did not happen is the thing he most needs
   // to know and the thing he is least likely to notice.
@@ -14114,11 +14110,11 @@ body { width: max-content !important; min-width: 0 !important; }
       const went = (d && d.went) || [], failed = (d && d.failed) || [];
       if (went.length === 1) {
         const w = went[0], late = w.late > 90e3 ? ` It was due ${Math.round(w.late / 60e3)} minutes earlier and this Mac was not awake.` : '';
-        notify('mail', 'sent:' + w.subject + w.late, 'Sent' + (late ? ', late' : ''), [w.subject, w.to ? 'to ' + w.to : ''].filter(Boolean).join(' \u00b7 ') + late, () => laterOpen());
+        notify('mail', 'sent:' + w.subject + w.late, 'Sent' + (late ? ', late' : ''), [w.subject, w.to ? 'to ' + w.to : ''].filter(Boolean).join(' \u00b7 ') + late, () => laterGo());
       } else if (went.length > 1) {
-        notify('mail', 'sent:' + went.length + ':' + Date.now(), `${went.length} emails went`, went.map(w => w.subject).slice(0, 3).join(' \u00b7 '), () => laterOpen());
+        notify('mail', 'sent:' + went.length + ':' + Date.now(), `${went.length} emails went`, went.map(w => w.subject).slice(0, 3).join(' \u00b7 '), () => laterGo());
       }
-      for (const f of failed) notify('mail', 'sendfail:' + f.what, 'That email did not go', `${f.what}. ${f.error || ''}`.trim(), () => laterOpen());
+      for (const f of failed) notify('mail', 'sendfail:' + f.what, 'That email did not go', `${f.what}. ${f.error || ''}`.trim(), () => laterGo());
       if (went.length || failed.length) laterPaint();
     } catch (e) { /* it is still in Scheduled */ }
   }
@@ -14453,18 +14449,6 @@ body { width: max-content !important; min-width: 0 !important; }
       b.addEventListener('click', () => { mailState.sel = { acc: '*', folder: 'inbox', name: 'All Inboxes' }; mailUi.search = ''; mailSave(); mailSideRender(); mailLoadMessages(true); });
       sd.appendChild(b);
     }
-    // Scheduled sits in the sidebar, where a folder of waiting messages belongs. It was reachable only from
-    // two menus that are not always there: the offline chip, which hides itself when there is nothing wrong,
-    // and the More button in the toolbar, which needs a message selected first.
-    {
-      const n = laterCount();
-      const b2 = document.createElement('button');
-      b2.className = 'mail-f all' + (n ? ' unread' : '');
-      b2.innerHTML = `<span class="tw"></span>${mailIcon('drafts')}<span class="nm">Scheduled</span><span class="n">${n || ''}</span>`;
-      b2.title = n ? `${n} waiting to be sent at a time you chose` : 'Emails waiting to be sent at a time you chose. Write one and press the arrow beside Send.';
-      b2.addEventListener('click', () => laterOpen());
-      sd.appendChild(b2);
-    }
     if (mailUi.warn) { const wn = document.createElement('button'); wn.className = 'mail-warn'; wn.textContent = `${mailUi.warn}. See Mail Health\u2026`; wn.title = 'Open Mail Health to see what is happening'; wn.addEventListener('click', mailHealth); sd.appendChild(wn); }
     mailState.shut = mailState.shut || {};
     for (const a of vis) {
@@ -14538,7 +14522,7 @@ body { width: max-content !important; min-width: 0 !important; }
           if (d.list.length > 1) toast(`${ok} emails moved to ${f.displayName}`);
           mailRefreshFolders();
         });
-        const count = f.wk === 'outbox' && !depth ? offCount(a.id) : f.wk === 'drafts' ? (f.totalItemCount || 0) + (depth ? 0 : offItems(a.id, true).length) : f.unreadItemCount;
+        const count = f.wk === 'laterq' ? laterRows(a.id).length : f.wk === 'outbox' && !depth ? offCount(a.id) : f.wk === 'drafts' ? (f.totalItemCount || 0) + (depth ? 0 : offItems(a.id, true).length) : f.unreadItemCount;
         if (f.wk === 'outbox' && !depth) { b.classList.toggle('unread', !!count); b.title = 'Emails you wrote offline. Those you pressed Send on go when you are back online. Double-click one to change it.'; }
         b.querySelector('.n').textContent = count || '';
         b.querySelector('.tw').addEventListener('click', async e => {
@@ -14730,7 +14714,8 @@ body { width: max-content !important; min-width: 0 !important; }
           '-',
           { label: 'Work Offline', checked: off.manual, run: () => offSet(!off.manual) },
           { label: `Show the Outbox${offCount() ? ` (${offCount()})` : ''}`, run: () => offOutbox() },
-    { label: `Scheduled${laterCount() ? ` (${laterCount()})` : ''}`, run: () => laterOpen() },
+    { label: `Scheduled${laterCount() ? ` (${laterCount()})` : ''}`, run: () => laterGo() },
+    { label: 'Can Microsoft Hold One?\u2026', run: () => probeOpen() },
           { label: 'Keep Mail for Offline Now', disabled: offIs() || !!off.keep, run: () => offKeep(true) },
           '-',
           { label: 'Check for New Mail', run: () => { if (acc) mailLoadFolders(acc).then(mailSideRender); else if (everyone) Promise.all(mailVisible().map(a => mailLoadFolders(a))).then(mailSideRender); mailLoadMessages(true, true); toast('Checking for new mail\u2026'); } },
@@ -14983,6 +14968,30 @@ body { width: max-content !important; min-width: 0 !important; }
       const hd = document.createElement('div'); hd.className = 'mail-rh';
       hd.innerHTML = '<h2></h2><div class="who"><span class="avs"></span><div><b></b><div class="to"></div></div><span class="dt"></span></div>';
       hd.querySelector('h2').textContent = m.subject || '(No subject)';
+      // A message waiting for its hour reads like any other, with one line above it saying when it goes and
+      // what can be done about it. Those used to live in a card of their own, which is not where you look.
+      { const q = (laterBox.list || []).find(x => (x.serverId || x.id) === m.id);
+        if (q) {
+          const bar = document.createElement('div'); bar.className = 'later-bar' + (q.status === 'failed' ? ' fail' : '');
+          bar.appendChild(Object.assign(document.createElement('b'), { textContent: q.status === 'failed' ? (q.error || 'It could not be sent') : laterWhen(q.sendAt) }));
+          bar.appendChild(Object.assign(document.createElement('span'), { className: 'b', textContent: q.status === 'failed' ? '' : 'Held by this Mac, so it needs the Mac awake' }));
+          const act = (label, run, warn) => { const b2 = document.createElement('button'); b2.type = 'button'; b2.className = warn ? 'warn' : ''; b2.textContent = label; b2.addEventListener('click', run); bar.appendChild(b2); };
+          if (q.status !== 'failed') act('Change the time', () => whenCard(q.sendAt, async at => {
+            const r = await window.navigatorApp.outboxReschedule(q.id, at);
+            if (!r || !r.ok) return toast((r && r.error) || 'Press Set the Time again.');
+            if (r.box) off.box = r.box;
+            toast(`Moved to ${WHEN_FMT(at)}.`); laterPaint(); mailLoadMessages(true);
+          }));
+          act('Cancel', async () => {
+            if (!(await askOk('Stop this one from being sent?\nIt goes back to Drafts with everything on it, and nothing is sent.', { ok: 'Stop It' }))) return;
+            const r = await window.navigatorApp.outboxUnqueue(q.id);
+            if (!r || !r.ok) return toast((r && r.error) || 'It is already being sent. Check Sent Items.');
+            if (r.box) off.box = r.box;
+            try { await window.navigatorApp.outboxRemove(q.id); } catch (e) { /* it stays as a draft */ }
+            toast('Back in Drafts. Nothing was sent.'); laterPaint(); mailLoadMessages(true);
+          }, true);
+          hd.appendChild(bar);
+        } }
       if (m.conversationId) { const cs = document.createElement('button'); cs.type = 'button'; cs.className = 'clara-strip'; cs.dataset.conv = m.conversationId; cs.innerHTML = '<b>Clara</b><span></span>'; cs.hidden = true; cs.title = 'Clara is arranging a meeting from this email. Click to see everything she is arranging.'; cs.addEventListener('click', () => claraPanel()); hd.appendChild(cs); setTimeout(claraStripShow, 0); }
       { const g = document.createElement('div'); g.className = 'gist'; g.dataset.k = mailGistKey(m); g.innerHTML = '<b>In short</b><span></span>'; g.title = 'Written on your Mac as you opened this email'; g.hidden = true; hd.appendChild(g); setTimeout(() => mailGistShow(g.dataset.k), 0); }
       const fe = m.from && m.from.emailAddress;
@@ -15876,7 +15885,7 @@ body { width: max-content !important; min-width: 0 !important; }
           mailLearnFromSent(C, v0);
           shut(); mailUi.compose = null;
           try { laterPaint(); } catch (er) { /* the folder draws it next time */ }
-          toast(`Waiting until ${WHEN_FMT(at)}.`, { label: 'Scheduled', run: () => laterOpen() });
+          toast(`Waiting until ${WHEN_FMT(at)}.`, { label: 'Scheduled', run: () => laterGo() });
         });
         return;
       }
