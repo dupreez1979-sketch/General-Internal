@@ -137,6 +137,7 @@ const TELL_TOOL = {
       what: { type: "string", description: "What you found and why, in a few short paragraphs. Plain text, blank lines between paragraphs. This is what he reads before deciding whether to talk to you about it." },
       from: { type: "string", description: "The staff member this is from, in his own words (for example \"Executive Assistant\"). Leave out if unsure." },
       routine: { type: "string", description: "The name of the routine, as it is called in Claude." },
+      profile: { type: "string", description: "Which of his organisations this is about, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). He works across several and each has its own staff, so a note about one must not show up under another. Give it whenever you know, which is almost always. Leave it out only if the note genuinely spans all of them." },
       link: { type: "string", description: "The address of this conversation, if you know it, so he can come straight back to it. Leave out rather than guess." },
       needs_you: { type: "boolean", description: "true when you are waiting on an answer from him, false when you are only telling him. Default false." },
     },
@@ -429,8 +430,8 @@ const CAPS = { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/
 // A request is treated as the newer kind when it carries that version in its _meta; anything else is the older kind.
 const MODERN = ["2026-07-28"], LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PV = "io.modelcontextprotocol/protocolVersion";
-const SERVER_INFO = { name: "chief-of-staff-app", title: "Chief of Staff app", version: "1.8.1" };
-const INSTRUCTIONS = "Use show_for_approval to hand emails, meetings and calendar or mail changes to the user's app, where he approves them. It never sends or changes anything by itself. At the end of a scheduled routine, use tell_me to report what you found, rather than Claude's own notifications or an email.";
+const SERVER_INFO = { name: "chief-of-staff-app", title: "Chief of Staff app", version: "1.9.0" };
+const INSTRUCTIONS = "Use show_for_approval to hand emails, meetings and calendar or mail changes to the user's app, where he approves them. It never sends or changes anything by itself. At the end of a scheduled routine, use tell_me to report what you found, rather than Claude's own notifications or an email. He works across several organisations and keeps them apart, so name the one you are reporting on in tell_me's profile.";
 // Only Claude's own pages may call this from a browser (a request from Claude's servers carries no Origin at all).
 const originOk = (o: string | null) => { if (!o) return true; try { const h = new URL(o).hostname.toLowerCase(); return ["claude.ai", "claude.com", "anthropic.com"].some(d => h === d || h.endsWith("." + d)); } catch { return false; } };
 
@@ -508,7 +509,12 @@ async function mcp(req: Request, secret: string) {
         const lately = await (await db(`cos_relay?s_hash=eq.${sHash}&created_at=gt.${since}&select=id`)).json().catch(() => []);
         if (Array.isArray(lately) && lately.length >= 20) return ok({ content: [{ type: "text", text: "He has already had a lot from his routines in this hour, so this was not passed on. Tell him what you found here in the chat instead, and leave it at that." }], isError: true });
         const link = String(a.link || "").trim().slice(0, 500);
-        const note = { heading, what, from: String(a.from || "").trim().slice(0, 120), routine: String(a.routine || "").trim().slice(0, 160), link: /^https:\/\/claude\.ai\//.test(link) ? link : "", needs_you: a.needs_you === true };
+        // Which organisation this is about. Only a name his Mac already knows is kept: a made-up one would
+        // put the note in a profile that does not exist, which is worse than leaving it unplaced.
+        const known: string[] = Array.isArray(box[0].profiles) ? box[0].profiles.map((x: any) => String((x && x.name) || x || "")).filter(Boolean) : [];
+        const said = String(a.profile || "").trim().slice(0, 120);
+        const profile = said ? (known.find(k => k.toLowerCase() === said.toLowerCase()) || "") : "";
+        const note = { heading, what, from: String(a.from || "").trim().slice(0, 120), routine: String(a.routine || "").trim().slice(0, 160), profile, link: /^https:\/\/claude\.ai\//.test(link) ? link : "", needs_you: a.needs_you === true };
         const sealed = await seal(box[0].pub, JSON.stringify({ at: Date.now(), note }));
         await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 14 * 864e5).toISOString()}`, { method: "DELETE" });
         const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });

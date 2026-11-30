@@ -9544,7 +9544,7 @@
     const outputLine = '';          // (staff are no longer told to hand over a final output: designs are saved to the Design Studio on purpose)
     // (kept short: how to use the connector well is in the skill the connector itself carries, "chief-of-staff-app")
     const appLine = connOnFlag() ? 'Anything that makes or changes something of mine (calendar entries, emails, meetings, actions for my staff, mail rules and folders, documents) goes through the Chief of Staff app connector, following its chief-of-staff-app skill. I approve it in my app. Use Microsoft 365, Outlook, Gmail and other tools only to read, never to create, change, send or delete.' : '';
-    const routineLine = connOnFlag() ? 'When one of your routines finishes, report what you found with the connector\u2019s tell_me, not with Claude\u2019s own notifications and not by email. It reaches me at the top of my Chief of Staff panel, and I open it there and carry on talking to you. Lead with the useful thing, not with the fact that the routine ran.' : '';
+    const routineLine = connOnFlag() ? 'When one of your routines finishes, report what you found with the connector\u2019s tell_me, not with Claude\u2019s own notifications and not by email. It reaches me at the top of my Chief of Staff panel, and I open it there and carry on talking to you. Lead with the useful thing, not with the fact that the routine ran. Name the organisation you are reporting on in tell_me\u2019s profile: I work across several and keep them apart, so a note about one must not turn up under another.' : '';
     return [`You are ${n.name}${p ? ` at ${p.name}` : ''}.`, n.role ? `Your role: ${n.role}` : '', ...skillLines, ...chiefLines, outputLine, appLine, routineLine, asstRule(p), ...folderAccessLines(n)].filter(Boolean).join('\n\n');
   }
   function cosCopyInstructions(n) {
@@ -18501,7 +18501,7 @@ body { width: max-content !important; min-width: 0 !important; }
     const p = activeProfile(), t = cosTeam(p), out = [], now = Date.now();
     // A routine that has reported in comes first: it is the only thing here that went looking for you.
     try {
-      const rn = cosNotes.filter(x => !x.read).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 5);
+      const rn = rnoteMine(cosNotes.filter(x => !x.read)).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 5);
       if (rn.length) out.push({ h: 'From your routines', items: rn.map(x => {
         const st = t && (t.nodes || []).find(z => z.kind === 'staff' && z.name === x.from);
         return { ic: 'routine', who: st ? { name: st.name, color: st.color || '' } : (x.from ? { name: x.from, color: '' } : null),
@@ -19449,7 +19449,38 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     ls.set(RNOTE_KEY, JSON.stringify(cosNotes));
   };
-  const rnoteUnread = () => cosNotes.filter(x => !x.read).length;
+  // Which profile a note belongs to. It arrives saying only who it is from and which routine ran, but the app
+  // already knows every routine: they are registered on a staff member, and a staff member lives in one
+  // profile's team. So the note can be placed without asking anyone. A note that still cannot be placed is
+  // shown everywhere rather than lost, which is what the whole list used to do.
+  function rnoteWhose(n) {
+    if (!n) return '';
+    if (n.pid) return n.pid;
+    let pid = '';
+    try {
+      const teams = (cos && cos.teams) || {}, from = String(n.from || '').trim().toLowerCase(), rt = String(n.routine || '').trim().toLowerCase();
+      // The connector may name the profile outright. That wins, when it names one the Mac knows.
+      if (n.profile) { const byName = profiles().find(x => String(x.name || '').trim().toLowerCase() === String(n.profile).trim().toLowerCase()); if (byName) pid = byName.id; }
+      const hits = (test) => { const out = []; for (const k of Object.keys(teams)) { const t = teams[k]; if ((t && t.nodes || []).some(test)) out.push(k); } return out; };
+      const staffIs = z => z.kind === 'staff' && String(z.name || '').trim().toLowerCase() === from;
+      const hasRt = z => (z.routines || []).some(r => String(r.name || '').trim().toLowerCase() === rt);
+      // Most exact first: the staff member AND the routine. Then the routine on its own, since a routine name
+      // is usually unique. Then the staff title, which repeats across profiles and is the weakest of the three.
+      if (!pid && from && rt) { const h = hits(z => staffIs(z) && hasRt(z)); if (h.length === 1) pid = h[0]; }
+      if (!pid && rt) { const h = hits(z => z.kind === 'staff' && hasRt(z)); if (h.length === 1) pid = h[0]; }
+      if (!pid && from) { const h = hits(staffIs); if (h.length === 1) pid = h[0]; }
+    } catch (e) { pid = ''; }
+    // Only a found answer is kept. A note that arrives before its team has loaded, or whose routine is not
+    // linked yet, is asked about again next time rather than being stuck as homeless for good.
+    if (pid) n.pid = pid;
+    return pid;
+  }
+  // The notes that belong where he is. With no profile chosen (All Profiles) that is all of them.
+  function rnoteMine(list) {
+    const p = activeProfile(); if (!p) return list;
+    return list.filter(n => { const w = rnoteWhose(n); return !w || w === p.id; });
+  }
+  const rnoteUnread = () => rnoteMine(cosNotes.filter(x => !x.read)).length;
   function rnoteTake(list) {
     const have = new Set(cosNotes.map(x => x.id)), add = (list || []).filter(x => x && x.id && !have.has(x.id));
     if (!add.length) return;
@@ -19891,7 +19922,7 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     // a note is waiting, unread: the likeliest thing he wants is to talk about it
     let note = null;
-    try { note = cosNotes.filter(x => !x.read).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null; } catch (e) { note = null; }
+    try { note = rnoteMine(cosNotes.filter(x => !x.read)).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null; } catch (e) { note = null; }
     if (note && !botS.conv.length) {
       add('What would you do?', () => rnoteGo(note.id));
       add('Nothing needed', () => rnoteDrop(note.id), { quiet: true });
@@ -19931,7 +19962,7 @@ body { width: max-content !important; min-width: 0 !important; }
     const host = $('cosBot').querySelector('.bot-conv'); if (!host) return;
     host.replaceChildren();
     botOpening(host);
-    try { for (const n of cosNotes.filter(x => !x.read || botKeep.has(x.id)).sort((a, b) => (a.at || 0) - (b.at || 0))) host.appendChild(botNoteBubble(n)); } catch (e) { /* the strip still shows */ }
+    try { for (const n of rnoteMine(cosNotes.filter(x => !x.read || botKeep.has(x.id))).sort((a, b) => (a.at || 0) - (b.at || 0))) host.appendChild(botNoteBubble(n)); } catch (e) { /* the strip still shows */ }
     botPaintConv(host);
     const body = $('cosBot').querySelector('.bot-body'); if (body) body.scrollTop = body.scrollHeight;
   }
@@ -20765,10 +20796,9 @@ body { width: max-content !important; min-width: 0 !important; }
     try { doc.spend = { m: new Date().toISOString().slice(0, 7), mac: Math.round(fastCost(fastNow()) * 100) / 100, cap: fastCap() }; } catch (e) { /* the phone uses the usual limit */ }
     try { if (botAdvice.items && botAdvice.key === p.id + '|2|' + new Date().toDateString()) doc.advice = { at: botAdvice.at, items: botAdvice.items.slice(0, 3).map(i => ({ title: i.title, why: i.why })) }; } catch (e) { /* none today */ }
     if (active) { doc.today = botSuggestions().slice(0, 20).map(sg => ({ type: sg.type, kind: sg.kind, text: sg.text, name: sg.name || '' })); doc.todayAt = Date.now(); }
-    // What his routines have told him and he has not read: the phone shows these at the top, as the Mac does.
-    // A routine's note belongs to the Mac, not to one profile: nothing in it says which. Publishing it only
-    // for the profile the Mac happened to be showing meant the push arrived and the note was nowhere.
-    try { doc.notes = cosNotes.filter(x => !x.read).slice(-5).map(x => ({ id: x.id, at: x.at || 0, heading: String(x.heading || '').slice(0, 200), what: String(x.what || '').slice(0, 4000), from: x.from || '', routine: x.routine || '', link: x.link || '', needs: !!x.needs })); } catch (e) { /* none */ }
+    // What his routines have told him and he has not read: the phone shows these at the top, as the Mac does,
+    // and each profile gets its own. A note the app cannot place goes to every profile rather than nowhere.
+    try { doc.notes = cosNotes.filter(x => !x.read && (() => { const w = rnoteWhose(x); return !w || w === p.id; })()).slice(-5).map(x => ({ id: x.id, at: x.at || 0, heading: String(x.heading || '').slice(0, 200), what: String(x.what || '').slice(0, 4000), from: x.from || '', routine: x.routine || '', link: x.link || '', needs: !!x.needs })); } catch (e) { /* none */ }
     return doc;
   }
   // What was done on the phone comes back here: each change is applied once.
