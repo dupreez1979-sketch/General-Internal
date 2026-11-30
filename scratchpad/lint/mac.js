@@ -11368,6 +11368,23 @@ body { width: max-content !important; min-width: 0 !important; }
     schedFill(d); schedLoad().then(() => schedFill(d));
     return d;
   }
+  // A mailbox signing him out is told once, when it happens. It is not a suggestion he can take or leave:
+  // nothing works until he does it, and he will not think to look in Mail for a red mark.
+  const SIGN_TOLD = 'claudeNavigator.signTold';
+  function signWatch() {
+    try {
+      let told = {}; try { told = JSON.parse(ls.get(SIGN_TOLD)) || {}; } catch (e) { told = {}; }
+      const out = (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared).map(z => z.id);
+      for (const a of (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared)) {
+        if (told[a.id]) continue;
+        told[a.id] = Date.now();
+        notify('mail', 'signin:' + a.id, `${a.email || 'A mailbox'} has signed you out`, 'No mail, calendar or briefing from it until you sign in again. Press to do it.', () => { if (currentApp !== 'mail' && !sideHas('mail')) setApp('mail'); setTimeout(() => mailAddAccount(null, a.more), 300); });
+      }
+      for (const k of Object.keys(told)) if (!out.includes(k)) delete told[k];     // signed back in: ready to tell him again next time
+      ls.set(SIGN_TOLD, JSON.stringify(told));
+    } catch (e) { /* the strip still shows it */ }
+  }
+  setInterval(signWatch, 5 * 60e3); setTimeout(signWatch, 30e3);
   // What went while he was not watching. A success is said once and forgotten; a failure is said and then
   // stays in Scheduled until he deals with it, because a send that did not happen is the thing he most needs
   // to know and the thing he is least likely to notice.
@@ -15825,6 +15842,19 @@ body { width: max-content !important; min-width: 0 !important; }
           actions: [{ label: 'See the List', go: true, run: () => outputsDlg(7) }] });
       }
     }
+    // 2b. A mailbox that has stopped answering. Nothing else in the app works properly without it: no mail,
+    // no calendar, no brief, and the Chief of Staff can only say it could not look. Until now it showed as a
+    // red mark beside the account in Mail, which he sees only if he opens Mail and looks, so the first he
+    // knew of it was an answer that could not be given.
+    try {
+      for (const a of (mailUi.accounts || []).filter(z => z.needsSignIn && !z.shared)) {
+        out.push({ type: 'signin', key: 'signin:' + a.id, kind: 'Sign in again', title: `${a.email || 'A mailbox'} has signed you out`,
+          sub: 'No mail, calendar or briefing from it until you do',
+          text: `The sign-in to ${a.email || 'one of his mailboxes'} has run out. Until he signs in again, nothing can be read from it: no email, no calendar, and no meetings. He signs in again in Mail: right-click the account in the sidebar, Sign In Again.`,
+          go: 'Sign In', run: () => { if (currentApp !== 'mail' && !sideHas('mail')) setApp('mail'); setTimeout(() => mailAddAccount(null, a.more), 300); },
+          actions: [{ label: 'Sign In Again\u2026', go: true, run: () => { if (currentApp !== 'mail' && !sideHas('mail')) setApp('mail'); setTimeout(() => mailAddAccount(null, a.more), 300); } }] });
+      }
+    } catch (e) { /* the red mark in Mail still shows it */ }
     // 3. Two staff members working on the same thing.
     const open = [];
     for (const s of t.nodes.filter(x => x.kind === 'staff')) {
@@ -16492,10 +16522,12 @@ body { width: max-content !important; min-width: 0 !important; }
     if (name === 'search_email') {
       const q = String(input.query || '').replace(/["\\]/g, ' ').trim().slice(0, 120); if (!q) return 'No words to search for.';
       if (!accs.length) return 'No mail account is connected in the app.';
-      const rows = [];
-      for (const a of accs) { const r = await mailApi(a.id, { path: `/me/messages?$search=${encodeURIComponent('"' + q + '"')}&$top=6&$select=id,subject,from,receivedDateTime,bodyPreview` }).catch(() => null); for (const m of (r && r.ok && r.data && r.data.value) || []) rows.push({ a: a.id, m }); }
+      const rows = []; let signOut = false;
+      for (const a of accs) { const r = await mailApi(a.id, { path: `/me/messages?$search=${encodeURIComponent('"' + q + '"')}&$top=6&$select=id,subject,from,receivedDateTime,bodyPreview` }).catch(() => null); if (r && !r.ok && /sign in/i.test(String(r.error || ''))) signOut = true; for (const m of (r && r.ok && r.data && r.data.value) || []) rows.push({ a: a.id, m }); }
       rows.sort((x, y) => new Date(y.m.receivedDateTime) - new Date(x.m.receivedDateTime));
-      if (!rows.length) return 'No emails matched. Try fewer or different words.';
+      if (!rows.length) return signOut
+        ? 'His sign-in to that mailbox has run out, so his email cannot be searched until he signs in again. Tell him in one line that you could not look, and that he signs in again in Claude Navigator on his Mac: Mail, right-click the account in the sidebar, Sign In Again. Do not offer to do it: only he can.'
+        : 'No emails matched. Try fewer or different words.';
       return rows.slice(0, 8).map(x => { const ref = 'm' + (refs.push({ kind: 'mail', acc: x.a, id: x.m.id, title: x.m.subject || '(No subject)', m: Object.assign({}, x.m, { _acc: x.a }) })); return `${ref} | From: ${(x.m.from && x.m.from.emailAddress && (x.m.from.emailAddress.name || x.m.from.emailAddress.address)) || 'unknown'} | ${day(x.m.receivedDateTime)} | ${x.m.subject || '(No subject)'} | ${String(x.m.bodyPreview || '').replace(/\s+/g, ' ').slice(0, 200)}`; }).join('\n');
     }
     if (name === 'read_email') { const r = refs[+String(input.ref || '').replace(/\D/g, '') - 1]; if (!r || r.kind !== 'mail') return 'No email with that ref. Use a ref from search_email.'; const T = await mailTextOf(r.acc, { id: r.id }); return T ? `${T.head}\n\n${T.text.slice(0, 7000)}` : 'That email could not be read.'; }
@@ -16534,7 +16566,12 @@ body { width: max-content !important; min-width: 0 !important; }
         for (const ev of (r.data && r.data.value) || []) if (!ev.isCancelled && ev.start && ev.start.dateTime) rows.push(Object.assign(ev, { _acc: c.a.id, _other: c.other }));
       }
       rows.sort((x, y) => when(x.start.dateTime) - when(y.start.dateTime));
-      if (!rows.length) return bad.length ? `The calendar could not be read (${bad[0]}). Say that it could not be checked.` : 'Nothing in the calendar between those days.';
+      const sign = bad.some(x => /sign in/i.test(x));
+      if (!rows.length) return bad.length
+        ? (sign
+          ? 'His sign-in to that mailbox has run out, so the calendar cannot be read until he signs in again. Tell him in one line that you could not check, and that he signs in again in Claude Navigator on his Mac: Mail, right-click the account in the sidebar, Sign In Again. Do not offer to do it: only he can.'
+          : `The calendar could not be read (${bad[0]}). Say that it could not be checked.`)
+        : 'Nothing in the calendar between those days.';
       const dayOf = d => d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }), clock = d => d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
       const cross = rows.some(ev => ev._other);
       return `Times are in ${tz}.${bad.length ? ' One calendar could not be read.' : ''}${cross ? ' He works across several companies and this covers all of them. A meeting marked "for X" belongs to another company: say it is there so he does not miss it or double book, but do not treat it as work for the company you are answering about.' : ''}\n` + rows.slice(0, 60).map(ev => { const st = ev.isAllDay ? new Date(String(ev.start.dateTime).slice(0, 10) + 'T12:00:00') : when(ev.start.dateTime), en = ev.end && ev.end.dateTime ? when(ev.end.dateTime) : null; return `e${refs.push({ kind: 'event', title: ev.subject || '(No title)', url: ev.webLink || '', at: st.toISOString(), acc: ev._acc, id: ev.id })} | ${dayOf(st)} ${ev.isAllDay ? 'all day' : clock(st) + (en ? ' to ' + clock(en) : '')} | ${ev.subject || '(No title)'}${ev.location && ev.location.displayName ? ' | ' + ev.location.displayName : ''}${ev._other ? ' | for ' + ev._other : ''}`; }).join('\n');
@@ -18229,7 +18266,7 @@ body { width: max-content !important; min-width: 0 !important; }
   // - filing teaches it where things go: each word of what you file counts toward that folder, and a
   //   filing suggestion you dismiss counts against it;
   // - what it has learned is shown under Learned (each with Forget), and written for the Chief of Staff chat.
-  const BOT_KINDS = { like: 'Already exists', file: 'Filing suggestions', weekly: 'Weekly outputs check', overlap: 'Same work', unfiled: 'Not filed' };
+  const BOT_KINDS = { like: 'Already exists', file: 'Filing suggestions', weekly: 'Weekly outputs check', overlap: 'Same work', unfiled: 'Not filed', signin: 'Sign in again' };
   function botMem() {
     const t = cosTeam();
     if (!t) return { kinds: {}, folders: {}, notFolders: {}, since: Date.now() };
