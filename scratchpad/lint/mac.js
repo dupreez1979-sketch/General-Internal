@@ -10688,7 +10688,7 @@ body { width: max-content !important; min-width: 0 !important; }
     off.auto && !off.manual ? { label: 'Try the Connection Again', run: () => offProbe(true) } : null,
     '-',
     { label: `Show the Outbox${offCount() ? ` (${offCount()})` : ''}`, run: () => offOutbox() },
-    { label: `Scheduled${schedCount() ? ` (${schedCount()})` : ''}`, run: () => schedOpen() },
+    { label: `Scheduled${laterCount() ? ` (${laterCount()})` : ''}`, run: () => laterOpen() },
     { label: 'Keep Mail for Offline Now', disabled: offIs() || !!off.keep, run: () => offKeep(true) },
     { label: `Mail last kept ${offAgo(off.keptAt)}`, disabled: true },
   ].filter(Boolean);
@@ -11316,29 +11316,29 @@ body { width: max-content !important; min-width: 0 !important; }
   // ---------- Scheduled: the messages waiting for their hour ----------
   // They live in Outlook's Drafts until they go, so there is no folder of them to show. This is that folder:
   // one place listing what is waiting, when, and who is holding it, with everything you can do to one.
-  const schedBox = { list: [] };
-  async function schedLoad() {
-    try { const r = await window.navigatorApp.outboxScheduled(); schedBox.list = (r && r.list) || []; } catch (e) { schedBox.list = []; }
-    return schedBox.list;
+  const laterBox = { list: [] };
+  async function laterLoad() {
+    try { const r = await window.navigatorApp.outboxScheduled(); laterBox.list = (r && r.list) || []; } catch (e) { laterBox.list = []; }
+    return laterBox.list;
   }
-  const schedCount = () => schedBox.list.filter(x => x.status !== 'failed').length;
-  function schedPaint() { schedLoad().then(() => { try { offPaint(); } catch (e) { /* not showing */ } if (schedBox.open && schedBox.open.isConnected) schedFill(schedBox.open); }); }
-  const schedWho = it => ((it.to || [])[0] || {}).emailAddress && (((it.to || [])[0].emailAddress.name) || ((it.to || [])[0].emailAddress.address)) || 'someone';
-  function schedWhen(at) {
+  const laterCount = () => laterBox.list.filter(x => x.status !== 'failed').length;
+  function laterPaint() { laterLoad().then(() => { try { offPaint(); } catch (e) { /* not showing */ } if (laterBox.open && laterBox.open.isConnected) laterFill(laterBox.open); }); }
+  const laterWho = it => ((it.to || [])[0] || {}).emailAddress && (((it.to || [])[0].emailAddress.name) || ((it.to || [])[0].emailAddress.address)) || 'someone';
+  function laterWhen(at) {
     const d = new Date(at), now = new Date(), day = new Date(now); day.setHours(0, 0, 0, 0);
     const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - day) / 864e5);
     const t = d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
     return at < Date.now() ? `Due ${t}, waiting for this Mac` : days === 0 ? `Today, ${t}` : days === 1 ? `Tomorrow, ${t}` : days < 7 ? `${d.toLocaleDateString('en-AU', { weekday: 'long' })}, ${t}` : `${d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}, ${t}`;
   }
-  function schedFill(d) {
+  function laterFill(d) {
     const box = d.querySelector('.wl'); if (!box) return;
     box.replaceChildren();
-    const list = schedBox.list;
+    const list = laterBox.list;
     if (!list.length) { box.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Nothing is waiting. Write an email and press the arrow beside Send to choose a time.' })); return; }
     for (const it of list) {
       const r = document.createElement('div'); r.className = 'wrow' + (it.status === 'failed' ? ' fail' : '');
-      const when = Object.assign(document.createElement('b'), { textContent: it.status === 'failed' ? 'Did not go' : schedWhen(it.sendAt) });
-      const who = Object.assign(document.createElement('span'), { className: 'w', textContent: `${it.subject || '(No subject)'} \u00b7 to ${schedWho(it)}` });
+      const when = Object.assign(document.createElement('b'), { textContent: it.status === 'failed' ? 'Did not go' : laterWhen(it.sendAt) });
+      const who = Object.assign(document.createElement('span'), { className: 'w', textContent: `${it.subject || '(No subject)'} \u00b7 to ${laterWho(it)}` });
       const by = Object.assign(document.createElement('span'), { className: 'b', textContent: it.status === 'failed' ? (it.error || 'It could not be sent') : 'Held by this Mac, so it needs the Mac awake' });
       const acts = document.createElement('div'); acts.className = 'wa';
       const btn = (label, run, primary) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: primary ? 'btn-primary' : 'btn', textContent: label }); b.addEventListener('click', run); acts.appendChild(b); return b; };
@@ -11346,7 +11346,7 @@ body { width: max-content !important; min-width: 0 !important; }
         const q = await window.navigatorApp.outboxReschedule(it.id, at);
         if (!q || !q.ok) return toast((q && q.error) || 'Press Set the Time again.');
         if (q.box) off.box = q.box;
-        toast(`Moved to ${WHEN_FMT(at)}.`); schedPaint();
+        toast(`Moved to ${WHEN_FMT(at)}.`); laterPaint();
       }));
       btn('Cancel', async () => {
         if (!(await askOk('Stop this one from being sent?\nIt goes back to Drafts with everything on it, and nothing is sent.', { ok: 'Stop It' }))) return;
@@ -11354,18 +11354,82 @@ body { width: max-content !important; min-width: 0 !important; }
         if (!q || !q.ok) return toast((q && q.error) || 'It is already being sent. Check Sent Items.');
         if (q.box) off.box = q.box;
         try { await window.navigatorApp.outboxRemove(it.id); } catch (e) { /* it stays in the Outbox as a draft */ }
-        toast('Back in Drafts. Nothing was sent.'); schedPaint();
+        toast('Back in Drafts. Nothing was sent.'); laterPaint();
       });
       r.append(when, who, by, acts);
       box.appendChild(r);
     }
   }
-  function schedOpen() {
-    const d = mailDlg('mail-whenlist', '<h2>Scheduled</h2><div class="wl"></div><div class="dlg-actions"><span class="dlg-spacer"></span><button class="btn-primary" data-x="close">Done</button></div>');
-    schedBox.open = d;
+  // ---------- Can Microsoft hold one for us? ----------
+  // Everything above sends from this Mac, so a timed send needs the Mac awake. Exchange can hold a message
+  // itself, through the property Outlook's old delay delivery uses, but Microsoft does not document that
+  // for Graph, and nobody I could find would say where a held message sits or whether it can be called
+  // back. Reading about it is not knowing. This asks his own mailbox, once, with one message to him alone.
+  const PROBE_PROP = 'SystemTime 0x3FEF';          // PR_DEFERRED_SEND_TIME, as the extended-property API spells it
+  const PROBE_WHERE = ['drafts', 'scheduled', 'outbox', 'sentitems'];
+  const probe = { acc: '', id: '', at: 0, log: [] };
+  const probeSay = t => { probe.log.push(t); const b = document.querySelector('dialog.mail-probe .pl'); if (b) { b.replaceChildren(); for (const x of probe.log) b.appendChild(Object.assign(document.createElement('div'), { textContent: x })); b.scrollTop = b.scrollHeight; } };
+  async function probeFind() {
+    const out = [];
+    for (const f of PROBE_WHERE) {
+      const r = await mailApi(probe.acc, { path: `/me/mailFolders/${f}/messages?$top=25&$select=id,subject` }).catch(() => null);
+      if (!r || !r.ok) { out.push(`${f}: could not be read${r && r.error ? ' (' + r.error + ')' : ''}`); continue; }
+      out.push(`${f}: ${((r.data && r.data.value) || []).some(m => m.id === probe.id) ? 'IT IS HERE' : 'no'}`);
+    }
+    return out;
+  }
+  function probeOpen() {
+    const a = (mailVisible().filter(x => !x.needsSignIn && !x.shared)[0]) || null;
+    if (!a) return toast('No mailbox is signed in.');
+    probe.acc = a.id; probe.id = ''; probe.at = 0; probe.log = [];
+    const d = mailDlg('mail-probe', '<h2>Can Microsoft hold a message for us?</h2><p class="hint">This writes one email to you and to nobody else, asks Microsoft to hold it for ten minutes, then looks for where it went. You press Send, as always. If Microsoft will hold it, a timed send can go out with this Mac shut.</p><div class="pl"></div><div class="dlg-actions"><button class="btn" data-x="cancel">Close</button><span class="dlg-spacer"></span><button class="btn" data-x="look" disabled>Look Again</button><button class="btn" data-x="pull" disabled>Try to Call It Back</button><button class="btn-primary" data-x="send">Send the Test</button></div>');
+    probeSay(`Mailbox: ${a.email}`);
+    d.querySelector('[data-x="cancel"]').addEventListener('click', () => d.close());
+    d.querySelector('[data-x="look"]').addEventListener('click', async () => { probeSay('\u2014 looking again \u2014'); for (const l of await probeFind()) probeSay('  ' + l); });
+    // Whether it can be called back is the question that decides whether any of this is worth having: a
+    // timed send you cannot stop is worse than one that needs the Mac awake.
+    d.querySelector('[data-x="pull"]').addEventListener('click', async () => {
+      probeSay('\u2014 trying to call it back \u2014');
+      const r = await mailApi(probe.acc, { method: 'DELETE', path: `/me/messages/${probe.id}` }).catch(e2 => ({ ok: false, error: String(e2 && e2.message || e2) }));
+      probeSay(r && r.ok ? '  Microsoft accepted the delete' : `  it refused: ${(r && r.error) || 'no reason given'}`);
+      for (const l of await probeFind()) probeSay('  ' + l);
+      probeSay('  If it is gone from everywhere and never arrives, it can be called back.');
+    });
+    d.querySelector('[data-x="send"]').addEventListener('click', async ev => {
+      if (!ev.isTrusted) return;
+      const btn = ev.currentTarget; btn.disabled = true;
+      const when = new Date(Date.now() + 10 * 60e3);
+      probeSay(`\u2014 asking Microsoft to hold it until ${calFmtTime(when.getTime())} \u2014`);
+      const mk = await mailApi(probe.acc, { method: 'POST', path: '/me/messages', body: { subject: 'Scheduled send test, please ignore', body: { contentType: 'text', content: 'Claude Navigator is asking your mailbox whether Microsoft will hold a message and send it later. Nobody else was written to.' }, toRecipients: [{ emailAddress: { address: a.email } }] } });
+      if (!mk.ok || !mk.data || !mk.data.id) { btn.disabled = false; return probeSay(`  the draft could not be made: ${mk.error || 'no reason given'}`); }
+      probe.id = mk.data.id; probe.at = when.getTime();
+      probeSay('  draft made');
+      const prop = await mailApi(probe.acc, { method: 'PATCH', path: `/me/messages/${probe.id}`, body: { singleValueExtendedProperties: [{ id: PROBE_PROP, value: when.toISOString() }] } });
+      if (!prop.ok) { btn.disabled = false; return probeSay(`  the hold-until property was REFUSED: ${prop.error || 'no reason given'}. That answers it: this mailbox will not hold one, so a timed send needs this Mac awake.`); }
+      probeSay('  the hold-until property was accepted');
+      const [own, bx] = String(probe.acc).split('>');
+      const armed = await window.navigatorApp.acctSendArm(own, probe.id, 'probe');
+      if (!armed || !armed.ok) { btn.disabled = false; return probeSay(`  ${(armed && armed.error) || 'press Send the Test again'}`); }
+      const sn = await window.navigatorApp.acctSend(own, probe.id, bx || '');
+      probeSay(sn && sn.ok ? '  Microsoft took it' : `  it would not send: ${(sn && sn.error) || 'no reason given'}`);
+      if (!sn || !sn.ok) { btn.disabled = false; return; }
+      for (const l of await probeFind()) probeSay('  ' + l);
+      probeSay('\u2014 what this means \u2014');
+      probeSay('In sentitems already: Microsoft ignored the hold and sent it at once.');
+      probeSay('In scheduled or outbox: Microsoft is holding it. Press Try to Call It Back.');
+      probeSay(`Either way it should arrive about ${calFmtTime(when.getTime())} unless it is called back.`);
+      d.querySelector('[data-x="look"]').disabled = false;
+      d.querySelector('[data-x="pull"]').disabled = false;
+    });
+    return d;
+  }
+  function laterOpen() {
+    const d = mailDlg('mail-whenlist', '<h2>Scheduled</h2><div class="wl"></div><div class="dlg-actions"><button class="btn" data-x="probe" title="Find out whether Microsoft can hold a message, so a timed send works with this Mac shut">Can Microsoft Hold One?</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="close">Done</button></div>');
+    d.querySelector('[data-x="probe"]').addEventListener('click', () => { d.close(); probeOpen(); });
+    laterBox.open = d;
     d.querySelector('[data-x="close"]').addEventListener('click', () => d.close());
-    d.addEventListener('close', () => { schedBox.open = null; });
-    schedFill(d); schedLoad().then(() => schedFill(d));
+    d.addEventListener('close', () => { laterBox.open = null; });
+    laterFill(d); laterLoad().then(() => laterFill(d));
     return d;
   }
   // A mailbox signing him out is told once, when it happens. It is not a suggestion he can take or leave:
@@ -11393,12 +11457,12 @@ body { width: max-content !important; min-width: 0 !important; }
       const went = (d && d.went) || [], failed = (d && d.failed) || [];
       if (went.length === 1) {
         const w = went[0], late = w.late > 90e3 ? ` It was due ${Math.round(w.late / 60e3)} minutes earlier and this Mac was not awake.` : '';
-        notify('mail', 'sent:' + w.subject + w.late, 'Sent' + (late ? ', late' : ''), [w.subject, w.to ? 'to ' + w.to : ''].filter(Boolean).join(' \u00b7 ') + late, () => schedOpen());
+        notify('mail', 'sent:' + w.subject + w.late, 'Sent' + (late ? ', late' : ''), [w.subject, w.to ? 'to ' + w.to : ''].filter(Boolean).join(' \u00b7 ') + late, () => laterOpen());
       } else if (went.length > 1) {
-        notify('mail', 'sent:' + went.length + ':' + Date.now(), `${went.length} emails went`, went.map(w => w.subject).slice(0, 3).join(' \u00b7 '), () => schedOpen());
+        notify('mail', 'sent:' + went.length + ':' + Date.now(), `${went.length} emails went`, went.map(w => w.subject).slice(0, 3).join(' \u00b7 '), () => laterOpen());
       }
-      for (const f of failed) notify('mail', 'sendfail:' + f.what, 'That email did not go', `${f.what}. ${f.error || ''}`.trim(), () => schedOpen());
-      if (went.length || failed.length) schedPaint();
+      for (const f of failed) notify('mail', 'sendfail:' + f.what, 'That email did not go', `${f.what}. ${f.error || ''}`.trim(), () => laterOpen());
+      if (went.length || failed.length) laterPaint();
     } catch (e) { /* it is still in Scheduled */ }
   }
   try { if (window.navigatorApp.onOutboxRan) window.navigatorApp.onOutboxRan(schedTold); } catch (e) { /* older app */ }
@@ -11997,7 +12061,7 @@ body { width: max-content !important; min-width: 0 !important; }
           '-',
           { label: 'Work Offline', checked: off.manual, run: () => offSet(!off.manual) },
           { label: `Show the Outbox${offCount() ? ` (${offCount()})` : ''}`, run: () => offOutbox() },
-    { label: `Scheduled${schedCount() ? ` (${schedCount()})` : ''}`, run: () => schedOpen() },
+    { label: `Scheduled${laterCount() ? ` (${laterCount()})` : ''}`, run: () => laterOpen() },
           { label: 'Keep Mail for Offline Now', disabled: offIs() || !!off.keep, run: () => offKeep(true) },
           '-',
           { label: 'Check for New Mail', run: () => { if (acc) mailLoadFolders(acc).then(mailSideRender); else if (everyone) Promise.all(mailVisible().map(a => mailLoadFolders(a))).then(mailSideRender); mailLoadMessages(true, true); toast('Checking for new mail\u2026'); } },
@@ -13142,8 +13206,8 @@ body { width: max-content !important; min-width: 0 !important; }
           if (q.box) off.box = q.box;
           mailLearnFromSent(C, v0);
           shut(); mailUi.compose = null;
-          try { schedPaint(); } catch (er) { /* the folder draws it next time */ }
-          toast(`Waiting until ${WHEN_FMT(at)}.`, { label: 'Scheduled', run: () => schedOpen() });
+          try { laterPaint(); } catch (er) { /* the folder draws it next time */ }
+          toast(`Waiting until ${WHEN_FMT(at)}.`, { label: 'Scheduled', run: () => laterOpen() });
         });
         return;
       }

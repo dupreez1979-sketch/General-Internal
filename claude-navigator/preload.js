@@ -88,7 +88,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('navigatorApp
   mailIndexPause: (on) => ipcRenderer.invoke('mailindex-pause', on),
   mailHealth: () => ipcRenderer.invoke('mail-health'),
   mailLogShow: () => ipcRenderer.invoke('mail-log-show'),
-  acctSendArm: (id, msgId) => ipcRenderer.invoke('acct-send-arm', id, msgId),
+  acctSendArm: (id, msgId, where) => ipcRenderer.invoke('acct-send-arm', id, msgId, where),
   acctEventForward: (id, evId, people, comment) => ipcRenderer.invoke('acct-event-forward', id, evId, people, comment),
   // Working offline: what has been read is kept on this Mac; what is written waits in the Outbox.
   offGet: k => ipcRenderer.invoke('off-get', k),

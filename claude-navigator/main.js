@@ -1737,10 +1737,13 @@ async function sawSendClick(e, id, sel = '.mail-compose [data-x="send"]') {
   if (!onSend) maillog.add({ kind: 'lock', acc: String(id), error: 'Send was refused: no real click on the Send button was seen' });
   return onSend;
 }
-ipcMain.handle('acct-send-arm', async (e, id, msgId) => {
+// `where` names which Send button the click must have landed on. Only these two exist, spelled out here
+// rather than taken from the window, so the page cannot name a button of its own and let anything through.
+const SEND_BUTTONS = { compose: '.mail-compose [data-x="send"]', probe: 'dialog.mail-probe [data-x="send"]' };
+ipcMain.handle('acct-send-arm', async (e, id, msgId, where) => {
   sendArmed = null;
   if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
-  if (!(await sawSendClick(e, id))) return { ok: false, error: 'An email is only sent when you press Send yourself' };
+  if (!(await sawSendClick(e, id, SEND_BUTTONS[where] || SEND_BUTTONS.compose))) return { ok: false, error: 'An email is only sent when you press Send yourself' };
   sendArmed = { id: String(id), msgId: String(msgId), until: Date.now() + 120e3 };
   return { ok: true };
 });
