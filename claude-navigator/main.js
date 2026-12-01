@@ -1737,9 +1737,12 @@ async function sawSendClick(e, id, sel = '.mail-compose [data-x="send"]') {
   if (!onSend) maillog.add({ kind: 'lock', acc: String(id), error: 'Send was refused: no real click on the Send button was seen' });
   return onSend;
 }
-// `where` names which Send button the click must have landed on. Only these two exist, spelled out here
-// rather than taken from the window, so the page cannot name a button of its own and let anything through.
-const SEND_BUTTONS = { compose: '.mail-compose [data-x="send"]', probe: 'dialog.mail-probe [data-x="send"]' };
+// `where` names which button the click must have landed on. Only these exist, spelled out here rather than
+// taken from the window, so the page cannot name a button of its own and let anything through.
+// Every sawSendClick call passes its selector THIRD. Passing it second silently leaves the default in place
+// and checks the wrong button, which is a mistake that cannot be seen from the outside: the press is simply
+// always refused. lock_t.js reads this file and fails if any call gets that wrong.
+const SEND_BUTTONS = { compose: '.mail-compose [data-x="send"]', probe: 'dialog.mail-probe [data-x="send"]', when: 'dialog.mail-when [data-x="set"]' };
 ipcMain.handle('acct-send-arm', async (e, id, msgId, where) => {
   sendArmed = null;
   if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
@@ -1793,7 +1796,10 @@ let whenArmed = null;
 ipcMain.handle('outbox-when-arm', async (e, sendAt) => {
   whenArmed = null;
   if (!fromOwnWindow(e)) return { ok: false, error: 'Not allowed' };
-  if (!(await sawSendClick(e, '.mail-when [data-x="set"]'))) return { ok: false, error: 'A time is only set when you press it yourself' };
+  // The selector is the THIRD argument. Passing it second made it the name used in the log and left the
+  // check looking for the compose window's Send button, which is a different button in a different place,
+  // so a real press on Set the Time could never match and scheduling was impossible.
+  if (!(await sawSendClick(e, 'when', SEND_BUTTONS.when))) return { ok: false, error: 'A time is only set when you press it yourself' };
   const at = Number(sendAt) || 0;
   if (!at) return { ok: false, error: 'That is not a time I can read' };
   whenArmed = { at, until: Date.now() + 120e3 };
