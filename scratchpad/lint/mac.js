@@ -17310,6 +17310,7 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   async function botAskNew(text, opt = {}) {
     text = String(text || '').trim(); if (!text) return;
+    botScope();
     const e = { id: ++botS.n, q: opt.label || text, ask: text, a: '', src: '', busy: true, acts: [], voice: !!opt.voice, ctx: botCtx() };
     botS.conv.push(e); if (botS.conv.length > 12) botS.conv.shift();
     bot.open = true; botS.chat = false; saveBot(); cosBotRender();
@@ -18262,7 +18263,23 @@ body { width: max-content !important; min-width: 0 !important; }
       for (const n of M.notes.slice().reverse()) { const r = mk('div', { className: 'mem-line' }); r.appendChild(mk('span', { textContent: n.text })); const b = mk('button', { type: 'button', className: 'btn sm', textContent: 'Forget' }); b.addEventListener('click', () => { forget(n.text); notes(); }); r.appendChild(b); listEl.appendChild(r); } };
     notes(); asks();
   }
+  // Each profile has its own Chief of Staff, so each has its own conversation. What the model remembers was
+  // already kept per profile, in botTurnsLoad; what was on the screen was not, so switching from Monkey Baa
+  // to NCTI left the Monkey Baa answers sitting there under the NCTI colour, which reads as one assistant
+  // wearing three hats. Held in memory, not on disk: a conversation is of the moment, and what is worth
+  // keeping is already kept.
+  const botConvs = {};
+  function botScope() {
+    const p = memPid();
+    if (botS.convFor === p) return;
+    if (botS.convFor !== undefined) botConvs[botS.convFor] = { conv: botS.conv, n: botS.n, who: botS.who };
+    botS.convFor = p;
+    const S = botConvs[p] || { conv: [], n: 0, who: null };
+    botS.conv = S.conv; botS.n = S.n; botS.who = S.who;
+    try { botKeep.clear(); } catch (e) { /* not built yet */ }
+  }
   function cosBotRender() {
+    botScope();
     const el = $('cosBot');
     const t = cosTeam();
     const on = !!activeProfile() && !!t && ['cos', 'mail', 'cal', 'navigator'].includes(currentApp);

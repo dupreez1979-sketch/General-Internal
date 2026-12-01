@@ -169,7 +169,19 @@
   // ----- Home: the Chief of Staff. The same screen as the panel on the Mac: a microphone and a box to ask in, a few
   // quick questions, the answers, and underneath what needs you and where the team is up to. The microphone opens
   // Drive, already listening. A typed question is answered the same four ways a spoken one is, on the screen.
-  const home = { conv: [], draft: '', turns: [] };
+  // Each profile has its own Chief of Staff, so each has its own conversation, its own memory of it and its
+  // own half-typed line. One shared set meant switching from Monkey Baa to NCTI left the Monkey Baa answers
+  // sitting there in the NCTI colour, which reads as one assistant wearing three hats.
+  const home = { conv: [], draft: '', turns: [], pid: undefined };
+  const homes = {};
+  function homeScope() {
+    const p = ui.pid || '_';
+    if (home.pid === p) return;
+    if (home.pid !== undefined) homes[home.pid] = { conv: home.conv, draft: home.draft, turns: home.turns };
+    home.pid = p;
+    const S = homes[p] || { conv: [], draft: '', turns: [] };
+    home.conv = S.conv; home.draft = S.draft; home.turns = S.turns;
+  }
   // The same two layers as the Mac: the answer can end with "SUGGEST: ..." lines, which become the first
   // replies, and a tally per profile of which replies he presses moves his usual ones to the front.
   const REPS_USE = 'repsUse';
@@ -207,6 +219,7 @@
     return next;
   }
   function homeAsk(text) {
+    homeScope();
     const said = String(text || '').trim(); if (!said) return;
     const t = team(), chief = chiefOf(); if (!t || !chief) return;
     const low = said.toLowerCase(), named = staffNamed(said), target = named && !named.chief ? named : chief;
@@ -411,6 +424,7 @@
     return ((m && m[0]) || first.slice(0, 260)).trim() + '\u2026';
   }
   function viewToday() {
+    homeScope();
     const t = team(), s = el('div', 'scroll chat');
 
     // what the Chief of Staff has said before he asked anything
