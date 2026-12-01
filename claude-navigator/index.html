@@ -13509,10 +13509,37 @@ body { width: max-content !important; min-width: 0 !important; }
   function popMovable(el, bar, key, out) {
     const fixed = getComputedStyle(el).position === 'fixed';
     const hostRect = () => fixed || !el.offsetParent ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : el.offsetParent.getBoundingClientRect();
-    const apply = q => { const h = hostRect(); Object.assign(el.style, { left: Math.max(80 - q.w, Math.min(h.width - 80, q.x)) + 'px', top: Math.max(0, Math.min(h.height - 40, q.y)) + 'px', right: 'auto', bottom: 'auto', width: q.w + 'px', height: q.h + 'px' }); };
-    if (popPos[key] && !SOLO_ITEM) apply(popPos[key]);
+    // Dragging may carry a window most of the way off an edge, which is how it is thrown out into a window
+    // of its own, so while the hand is on it only 80 pixels need stay in view. Putting one back is different:
+    // it must land where it can be used. A size remembered on a big screen, or on an external display, was
+    // kept whatever the window it was opening into, so a compose window opened wider than the Mac and its
+    // right-hand side, Subject and all, was simply not there.
+    let clamped = 0;
+    const apply = (q, home) => {
+      const h = hostRect();
+      if (home) clamped = Date.now();
+      const w = home ? Math.max(320, Math.min(q.w, Math.round(h.width) - 16)) : q.w;
+      const t = home ? Math.max(200, Math.min(q.h, Math.round(h.height) - 16)) : q.h;
+      const x = home ? Math.max(0, Math.min(h.width - w, q.x)) : Math.max(80 - w, Math.min(h.width - 80, q.x));
+      const y = home ? Math.max(0, Math.min(Math.max(0, h.height - t), q.y)) : Math.max(0, Math.min(h.height - 40, q.y));
+      Object.assign(el.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto', width: w + 'px', height: t + 'px' });
+    };
+    if (popPos[key] && !SOLO_ITEM) apply(popPos[key], true);
+    // And again if the window it lives in changes size, so unplugging a monitor brings it back into view
+    // rather than leaving half of it somewhere off the side of the Mac.
+    { let rz = 0;
+      const back = () => {
+        if (!el.isConnected) return removeEventListener('resize', back);          // the window was closed: let go of the listener
+        clearTimeout(rz);
+        rz = setTimeout(() => { if (el.isConnected && popPos[key] && !SOLO_ITEM && !el.classList.contains('min') && !el.classList.contains('full')) apply(popPos[key], true); }, 120);
+      };
+      addEventListener('resize', back);
+    }
     // A window you resize by its corner keeps that size too.
-    try { let rt = 0; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if (!el.isConnected || SOLO_ITEM || el.classList.contains('min') || el.classList.contains('full') || document.body.classList.contains('pop-moving')) return; const r = el.getBoundingClientRect(), h = hostRect(), was = popPos[key]; if (r.width < 200 || r.height < 120) return; if (!was && !el.style.width) return; const q = { x: Math.round(r.left - h.left), y: Math.round(r.top - h.top), w: Math.round(r.width), h: Math.round(r.height) }; if (!was || Math.abs(was.w - q.w) > 2 || Math.abs(was.h - q.h) > 2) { popPos[key] = q; popPosSave(); } }, 400); }).observe(el); } catch (e) { /* older */ }
+    try { let rt = 0; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if (!el.isConnected || SOLO_ITEM || el.classList.contains('min') || el.classList.contains('full') || document.body.classList.contains('pop-moving')) return;
+      // Shrinking it to fit the screen is not him choosing a smaller window, so the size he chose is kept
+      // and comes back on a bigger screen.
+      if (Date.now() - clamped < 600) return; const r = el.getBoundingClientRect(), h = hostRect(), was = popPos[key]; if (r.width < 200 || r.height < 120) return; if (!was && !el.style.width) return; const q = { x: Math.round(r.left - h.left), y: Math.round(r.top - h.top), w: Math.round(r.width), h: Math.round(r.height) }; if (!was || Math.abs(was.w - q.w) > 2 || Math.abs(was.h - q.h) > 2) { popPos[key] = q; popPosSave(); } }, 400); }).observe(el); } catch (e) { /* older */ }
     bar.style.cursor = 'grab';
     bar.addEventListener('mousedown', e => {
       if (e.button !== 0 || e.target.closest('button, input, select, textarea, a, .lights') || el.classList.contains('min') || el.classList.contains('full') || SOLO_ITEM) return;
