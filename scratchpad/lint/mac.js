@@ -12319,6 +12319,44 @@ body { width: max-content !important; min-width: 0 !important; }
     if (mailUi.loading) list.appendChild(Object.assign(document.createElement('div'), { className: 'mail-note', textContent: 'Reading…' }));
     else if (mailUi.msgs && !shown.length && !mailUi.err) list.appendChild(Object.assign(document.createElement('div'), { className: 'mail-note', textContent: mailUi.onlyUnread && mailUi.msgs.length ? 'Nothing unread here.' : 'Nothing in this folder.' }));
     else if (mailUi.next) { const more = document.createElement('button'); more.className = 'btn more'; more.textContent = 'Show Older Messages'; more.addEventListener('click', () => mailLoadMessages(false)); list.appendChild(more); }
+    // Dragging across the list to choose several, the way you would in Finder. It starts in the empty space
+    // below the messages, never on a message: pressing on one and dragging it is already how you file it in a
+    // folder, and that is worth more than a second way to select. Everything the band touches is chosen, and
+    // it stays chosen when you let go. Holding Command or Shift adds to what is already selected.
+    list.addEventListener('mousedown', e => {
+      if (e.button !== 0 || e.target.closest('.mail-m, button, input, a, .more')) return;
+      const rows = [...list.querySelectorAll('.mail-m')]; if (!rows.length) return;
+      const keep = e.metaKey || e.ctrlKey || e.shiftKey;
+      const was = keep ? new Map(mailMulti) : new Map();
+      const box = document.createElement('div'); box.className = 'mail-band'; box.hidden = true; list.appendChild(box);
+      const lr = () => list.getBoundingClientRect();
+      const x0 = e.clientX, y0 = e.clientY + list.scrollTop - lr().top;
+      let moved = false;
+      const mv = ev => {
+        const r = lr(), y = ev.clientY + list.scrollTop - r.top;
+        if (!moved && Math.abs(ev.clientX - x0) + Math.abs(y - y0) < 5) return;
+        if (!moved) { moved = true; box.hidden = false; document.body.classList.add('resizing'); }
+        const top = Math.min(y0, y), bottom = Math.max(y0, y);
+        Object.assign(box.style, { left: Math.min(x0, ev.clientX) - r.left + 'px', top: top + 'px', width: Math.abs(ev.clientX - x0) + 'px', height: (bottom - top) + 'px' });
+        // Everything the band crosses, from where it started to where the pointer is now.
+        mailMulti.clear(); for (const [k, v] of was) mailMulti.set(k, v);
+        for (const row of rows) {
+          const a = row.offsetTop, b = a + row.offsetHeight;
+          if (b < top || a > bottom) continue;
+          const found = (mailUi.msgs || []).find(z => z.id === row.dataset.mid);
+          if (found) mailMulti.set(found.id, found);
+        }
+        for (const row of rows) row.classList.toggle('sel', mailMulti.has(row.dataset.mid));
+        // Dragging past an edge scrolls the list, so a long run does not stop at the bottom of the window.
+        if (ev.clientY > r.bottom - 24) list.scrollTop += 12; else if (ev.clientY < r.top + 24) list.scrollTop -= 12;
+      };
+      const up = () => {
+        removeEventListener('mousemove', mv); removeEventListener('mouseup', up);
+        document.body.classList.remove('resizing'); box.remove();
+        if (moved) { if (mailMulti.size) mailUi.multiAnchor = [...mailMulti.keys()][0]; mailRenderMain(); }
+      };
+      addEventListener('mousemove', mv); addEventListener('mouseup', up);
+    });
     col.appendChild(list);
     const read = document.createElement('div'); read.className = 'mail-read';
     if (popped) {
