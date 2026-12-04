@@ -1094,6 +1094,10 @@
   .mail-compose .mc-sug[hidden] { display: none; }
   /* People in To, Cc and Bcc are tokens: one Backspace or the cross takes a whole person out. */
   dialog.cal-evdlg .mc-tok { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; cursor: text; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--win); padding: 2px var(--sp-1h); min-height: var(--control-h); box-sizing: border-box; }
+  /* Forty people on one invitation is 364 pixels of names. Letting the box grow that far left it taller than
+     the space the form's grid gave it, so it was drawn straight over the rows above and below. It now holds
+     about three lines and scrolls, which is also what you want when you are looking for one name among forty. */
+  dialog.cal-evdlg .mc-tok { max-height: 104px; overflow-y: auto; align-content: flex-start; }
   dialog.cal-evdlg .mc-tok:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   dialog.cal-evdlg .mc-tok input { flex: 1 1 140px; min-width: 100px; border: 0 !important; outline: 0 !important; box-shadow: none !important; background: none !important; padding: 2px 0 !important; height: auto !important; }
   .mail-compose .mc-tok { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) 0; cursor: text; }
