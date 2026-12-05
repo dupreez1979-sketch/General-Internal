@@ -44,18 +44,30 @@ async function attKeep(acc, msg, att, name, box) {
   if (!r.ok) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* nothing there */ } }
   return r;
 }
-function copyOut(from, name) {
-  const dl = app.getPath('downloads'), clean = (path.basename(String(name || 'attachment')).replace(/[\/\\:\0]/g, '_').replace(/^\.+/, '') || 'attachment').slice(0, 180);
-  const ext = path.extname(clean), stem = clean.slice(0, clean.length - ext.length);
-  let to = path.join(dl, clean);
-  for (let i = 2; fs.existsSync(to) && i < 500; i++) to = path.join(dl, `${stem} ${i}${ext}`);
-  fs.copyFileSync(from, to);
-  if (/\.(pdf|docx?|xlsx?|pptx?|csv|txt|rtf|png|jpe?g|gif|heic|webp|ics|pages|numbers|key|md)$/i.test(to)) shell.openPath(to); else shell.showItemInFolder(to);
-  return { ok: true, path: to, name: path.basename(to) };
+// Opening an attachment opens the app's own copy of it, in place. It is never
+// copied into Downloads, so opening the same file ten times leaves nothing
+// behind. Saving to Downloads is a separate thing he asks for by name.
+const safeName = name => (path.basename(String(name || 'attachment')).replace(/[\/\\:\0]/g, '_').replace(/^\.+/, '') || 'attachment').slice(0, 180);
+const CAN_OPEN = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|rtf|png|jpe?g|gif|heic|webp|ics|pages|numbers|key|md)$/i;
+function openAt(file) {
+  if (CAN_OPEN.test(file)) shell.openPath(file); else shell.showItemInFolder(file);
+  return { ok: true, path: file, name: path.basename(file) };
 }
-function attOpen(acc, msg, att, name) {
-  try { const d = attDir(acc, msg, att), f = fs.existsSync(d) ? fs.readdirSync(d)[0] : null; if (!f) return { ok: false, error: 'This file was not kept on your Mac. It will open when you are back online.' }; return copyOut(path.join(d, f), name || f); }
-  catch (e) { return { ok: false, error: String(e.message || e) }; }
+// Already here from a previous open or from Keep on my Mac: open that copy.
+// Not here yet and we are online: fetch it once into the same place, then open it.
+async function attOpen(acc, msg, att, name, box) {
+  try {
+    const d = attDir(acc, msg, att);
+    let f = fs.existsSync(d) ? fs.readdirSync(d)[0] : null;
+    if (!f) {
+      if (typeof box !== 'string') return { ok: false, error: 'This file was not kept on your Mac. It will open when you are back online.' };
+      const r = await attKeep(acc, msg, att, name, box);
+      if (!r.ok) return r;
+      f = fs.existsSync(d) ? fs.readdirSync(d)[0] : null;
+      if (!f) return { ok: false, error: 'That file could not be opened.' };
+    }
+    return openAt(path.join(d, f));
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
 }
 // How much is kept, and clearing out what is old (45 days) so it does not grow for ever.
 function walk(dir, fn) { let n = []; try { n = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { const p = path.join(dir, x.name); if (x.isDirectory()) walk(p, fn); else fn(p); } }
@@ -103,7 +115,15 @@ function fileAdd(id, f) {
 }
 function fileRemove(id, fid) { const it = find(id); if (!it || it.status === 'queued' || it.status === 'sending') return { ok: false, error: 'Open the email from the Outbox to change it' }; it.files = (it.files || []).filter(f => f.id !== String(fid)); try { fs.unlinkSync(path.join(fileDir(it.id), path.basename(String(fid)))); } catch (e) { /* gone */ } save(); return { ok: true }; }
 function fileBytes(id, fid) { try { return fs.readFileSync(path.join(fileDir(String(id)), path.basename(String(fid)))).toString('base64'); } catch (e) { return ''; } }
-function fileOpen(id, fid) { const it = find(id), f = it && (it.files || []).find(x => x.id === String(fid)); if (!f) return { ok: false, error: 'That file is no longer on the message' }; try { return copyOut(path.join(fileDir(it.id), f.id), f.name); } catch (e) { return { ok: false, error: String(e.message || e) }; } }
+function fileOpen(id, fid) {
+  const it = find(id), f = it && (it.files || []).find(x => x.id === String(fid));
+  if (!f) return { ok: false, error: 'That file is no longer on the message' };
+  try {
+    const d = path.join(fileDir(it.id), 'open', String(f.id)), to = path.join(d, safeName(f.name));
+    if (!fs.existsSync(to)) { fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(path.join(fileDir(it.id), String(f.id)), to); }
+    return openAt(to);
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+}
 // Called by main.js only after it has seen a real press of Send.
 // A time may come with the press. That press is the authorisation, and it carries to the moment he chose:
 // one named message, to the people named on it, at that time. Nothing else can set a time.

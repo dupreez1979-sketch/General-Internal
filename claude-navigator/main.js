@@ -1765,7 +1765,7 @@ ipcMain.handle('off-list-get', own(n => offline.listGet(String(n))));
 ipcMain.handle('off-list-put', own((n, l) => offline.listPut(String(n), Array.isArray(l) ? l.slice(0, 1500) : [])));
 ipcMain.handle('off-list-merge', own((n, l) => offline.listMerge(String(n), Array.isArray(l) ? l.slice(0, 200) : [])));
 ipcMain.handle('off-att-keep', own((acc, msg, att, name, box) => offline.attKeep(String(acc), String(msg), String(att), String(name || ''), typeof box === 'string' ? box : '')));
-ipcMain.handle('off-att-open', own((acc, msg, att, name) => offline.attOpen(String(acc), String(msg), String(att), String(name || ''))));
+ipcMain.handle('off-att-open', own((acc, msg, att, name, box) => offline.attOpen(String(acc), String(msg), String(att), String(name || ''), typeof box === 'string' ? box : undefined)));
 ipcMain.handle('off-size', own(() => offline.size()));
 ipcMain.handle('off-clear', own(() => offline.clear()));
 ipcMain.handle('outbox-all', own(() => offline.view()));
@@ -1856,12 +1856,16 @@ ipcMain.handle('acct-send', async (e, id, msgId, box) => {
 });
 ipcMain.handle('acct-upload', (_e, url, bytes, start, total) => accounts.uploadPiece(url, bytes, start, total));
 // An attachment is saved to Downloads; documents and pictures then open, anything else is shown in Finder.
+// Opening keeps one copy of the file inside the app and opens that, so opening
+// the same attachment again and again does not pile up in Downloads. Putting a
+// copy in Downloads is Save to Downloads, which he asks for by name.
 ipcMain.handle('acct-attachment', async (_e, id, msgId, attId, name, box) => {
-  const r = await accounts.saveAttachment(String(id), String(msgId), String(attId), String(name || ''), typeof box === 'string' ? box : '');
-  if (!r.ok) return r;
-  if (/\.(pdf|docx?|xlsx?|pptx?|csv|txt|rtf|png|jpe?g|gif|heic|webp|ics|pages|numbers|key|md)$/i.test(r.path)) shell.openPath(r.path); else shell.showItemInFolder(r.path);
-  return r;
+  return offline.attOpen(String(id), String(msgId), String(attId), String(name || ''), typeof box === 'string' ? box : '');
 });
+// Test-only, and only in a build that is not packaged: lets att_t.js reach the
+// attachment store and stand in for the fetch, so it can prove that opening the
+// same file three times fetches once and leaves Downloads alone.
+if (!app.isPackaged && process.env.NAV_TEST_MS) global.navTest = { offline, accounts, fs, path };
 
 // Hand an email to staff: an attachment is saved (not opened) to Downloads, or to a holding folder from which the
 // window copies it into the staff member's folder.

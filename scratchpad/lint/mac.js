@@ -12346,7 +12346,7 @@ body { width: max-content !important; min-width: 0 !important; }
           const found = (mailUi.msgs || []).find(z => z.id === row.dataset.mid);
           if (found) mailMulti.set(found.id, found);
         }
-        for (const row of rows) row.classList.toggle('sel', mailMulti.has(row.dataset.mid));
+        for (const row of rows) row.classList.toggle('multi', mailMulti.has(row.dataset.mid));
         // Dragging past an edge scrolls the list, so a long run does not stop at the bottom of the window.
         if (ev.clientY > r.bottom - 24) list.scrollTop += 12; else if (ev.clientY < r.top + 24) list.scrollTop -= 12;
       };
@@ -12504,6 +12504,9 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   const mailSize = n => n ? (n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB') : '';
   // Files from an email (one, or all of them) put into one of your folders, or into Downloads without opening.
+  // Files a person opens, changes and expects to have kept. Opening gives them
+  // the app's own copy, so these are the ones worth a word about saving.
+  const MAIL_EDITABLE = /\.(docx?|xlsx?|pptx?|pages|numbers|key|txt|rtf|csv|md)$/i;
   async function mailSaveFiles(list, where) {
     const m = mailUi.msg, A = m._acc || mailState.sel.acc, [own, box] = A.split('>');
     const fetchAll = async to => { const out = []; for (const a of list) { const r = await window.navigatorApp.acctAttachmentSave(own, m.id, a.id, a.name, box || '', to); if (r && r.ok) out.push(r); } return out; };
@@ -12556,7 +12559,8 @@ body { width: max-content !important; min-width: 0 !important; }
     const r = offIs() ? await window.navigatorApp.offAttOpen((m._acc || s.acc).split('>')[0], m.id, a.id, a.name) : await window.navigatorApp.acctAttachment((m._acc || s.acc).split('>')[0], m.id, a.id, a.name, (m._acc || s.acc).split('>')[1] || '');
     done();
     if (!r || !r.ok) return toast(`Could not open “${a.name}”: ${(r && r.error) || 'try again'}`);
-    toast(`Saved “${r.name}” in Downloads`, { label: isMac ? 'Show in Finder' : 'Show in folder', run: () => window.navigatorApp.showInFolder(r.path) });
+    // It opens the app's own copy, so say so plainly where changes could be lost.
+    toast(MAIL_EDITABLE.test(r.name || a.name || '') ? `Opened “${r.name}”. This is the app's copy, so save it if you want to keep changes.` : `Opened “${r.name}”`, { label: 'Save to Downloads', run: () => mailSaveFiles([a], 'downloads') });
   }
   const mailAccOf = () => { const s = mailState.sel; if (!s) return undefined; const id = s.acc === '*' ? ((mailUi.msg && mailUi.msg._acc) || (mailVisible()[0] || {}).id) : s.acc; return (mailUi.accounts || []).find(a => a.id === id); };
   const mailAccById = id => (mailUi.accounts || []).find(a => a.id === id);
@@ -13139,7 +13143,7 @@ body { width: max-content !important; min-width: 0 !important; }
             toast(`Opening “${fl.name}”…`);
             const [own, bx] = C.acc.split('>'); const r = isLocalId(C.id) ? await window.navigatorApp.outboxFileOpen(C.id, id) : offIs() ? await window.navigatorApp.offAttOpen(own, C.id, id, fl.name) : await window.navigatorApp.acctAttachment(own, C.id, id, fl.name, bx || '');
             if (!r || !r.ok) return toast(`Could not open “${fl.name}”: ${(r && r.error) || 'try again'}`);
-            toast(`Saved “${r.name}” in Downloads`, { label: isMac ? 'Show in Finder' : 'Show in folder', run: () => window.navigatorApp.showInFolder(r.path) });
+            toast(MAIL_EDITABLE.test(r.name || fl.name || '') ? `Opened “${r.name}”. This is the app's copy, so save it if you want to keep changes.` : `Opened “${r.name}”`, { label: isMac ? 'Show in Finder' : 'Show in folder', run: () => window.navigatorApp.showInFolder(r.path) });
           });
         }
         box.appendChild(c);
