@@ -2187,7 +2187,7 @@ const API_MODEL = 'claude-haiku-5-5';
 // open what arrives. The app collects it, shows it for approval, and the relay's copy is deleted. The relay never has
 // access to mail or a calendar, and nothing here sends or changes anything: the window shows an approval card.
 const connFile = () => path.join(app.getPath('userData'), 'connector.bin');
-const connBase = () => (!app.isPackaged && process.env.NAV_TEST_RELAY) || 'https://bnoaksfdkzezmvbkxoge.supabase.co/functions/v1/cos-connector';
+const connBase = () => (!app.isPackaged && process.env.NAV_TEST_RELAY) || 'https://avyfooweakroyhbteqke.supabase.co/functions/v1/cos-connector';
 const connGet = () => { try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(connFile()))) || null; } catch (e) { return null; } };
 const connPut = c => { fs.writeFileSync(connFile(), safeStorage.encryptString(JSON.stringify(c)), { mode: 0o600 }); };
 const connHash = t => require('crypto').createHash('sha256').update(String(t)).digest('hex');
