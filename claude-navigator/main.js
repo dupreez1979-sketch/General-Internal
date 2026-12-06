@@ -1935,6 +1935,76 @@ ipcMain.handle('fs-new-docx', async (_e, destRel, name, paras) => {
 // The Mac's own dictation, started for whatever box has the cursor (the same as Edit > Start Dictation).
 // The shape of an embedded page (tags, ids and class names only, never its words), so its extra bars can be
 // hidden by name. Asked for by hand from the Notes menu.
+// How Claude's own page is styled: the custom properties it declares anywhere in any readable sheet, the
+// value each one comes out as, and the colours, fonts and corner sizes a few of its surfaces end up with.
+// Claude's page is shown in several views across the app's windows, so this asks each one that is on
+// claude.ai, a chat first, and takes the first answer. Names, numbers and element shapes only, never any
+// words from a conversation. The script is fixed here: nothing from the window is run in Claude's page.
+const CLAUDE_STYLE_PROBE = `(() => {
+    const root = document.documentElement, cs = getComputedStyle(root);
+    // Every custom property the page declares, wherever it is declared: inside @media, @layer, @supports
+    // and @container too, and on any selector, not just the page root. Claude's colours live on .cds-root.
+    const where = new Map();
+    const take = rule => {
+      if (rule.style) { const sel = rule.selectorText || '(at-rule)';
+        for (const k of rule.style) if (k.slice(0, 2) === '--' && !where.has(k)) where.set(k, sel); }
+      let kids = null; try { kids = rule.cssRules; } catch (e) { kids = null; }
+      if (kids) for (const r of kids) take(r);
+    };
+    for (const sheet of document.styleSheets) { let rules = null; try { rules = sheet.cssRules; } catch (e) { continue; } for (const r of rules || []) take(r); }
+    for (const k of cs) if (k.slice(0, 2) === '--' && !where.has(k)) where.set(k, '(computed)');
+    // What each one actually comes out as here. A value read off the page root, or off the conversation
+    // when the root does not carry it.
+    const main = document.querySelector('main') || document.body;
+    const ms = main ? getComputedStyle(main) : null;
+    const COLOUR = /^(#|rgb|hsl|oklch|lab|lch|color\\(|color-mix|light-dark|currentColor|transparent|var\\(--cds-(alpha|gray|surface|role|oncolor))/i;
+    const colours = [], rest = [];
+    for (const k of [...where.keys()].sort()) {
+      let v = cs.getPropertyValue(k).trim();
+      if (!v && ms) v = ms.getPropertyValue(k).trim();
+      const line = k + ': ' + (v || '(not set here)') + (where.get(k) === '(computed)' ? '' : '   [' + where.get(k).slice(0, 48) + ']');
+      (COLOUR.test(v) ? colours : rest).push(line);
+    }
+    const look = (name, el) => { if (!el) return name + ': not found';
+      const x = getComputedStyle(el);
+      return name + ': background ' + x.backgroundColor + ', text ' + x.color + ', font ' + (x.fontFamily || '').split(',')[0] + ' at ' + x.fontSize + ', corners ' + x.borderRadius + ', border ' + x.borderColor; };
+    const box = document.querySelector('[contenteditable="true"]');
+    const cap = (a, n) => a.length > n ? a.slice(0, n).concat('... and ' + (a.length - n) + ' more') : a;
+    return [
+      'THEME: html class "' + (root.getAttribute('class') || '') + '", color-scheme ' + cs.colorScheme + ', Mac is dark: ' + matchMedia('(prefers-color-scheme: dark)').matches,
+      look('body', document.body),
+      look('main', main),
+      look('composer', box),
+      look('composer surround', box && box.closest('form, [class*=composer], [class*=Composer]')),
+      look('a message', document.querySelector('[data-testid*=message], [class*=message-], article')),
+      'STYLESHEETS: ' + document.styleSheets.length + ', of which this app can read ' + [...document.styleSheets].filter(x => { try { return !!x.cssRules; } catch (e) { return false; } }).length,
+      '',
+      'COLOURS (' + colours.length + '):',
+      cap(colours, 150).join('\\n') || '(none)',
+      '',
+      'EVERYTHING ELSE (' + rest.length + ', names only):',
+      cap(rest.map(x => x.split(':')[0]), 200).join(', '),
+    ].join('\\n');
+  })()`;
+ipcMain.handle('claude-style', async e => {
+  if (!fromOwnWindow(e)) return '';
+  const views = [];
+  for (const wc of webContents.getAllWebContents()) {
+    if (wc.isDestroyed() || wc.getType() !== 'webview') continue;
+    let u = ''; try { u = wc.getURL() || ''; } catch (er) { continue; }
+    let h = ''; try { h = new URL(u).hostname; } catch (er) { continue; }
+    if (!/(^|\.)claude\.ai$/i.test(h)) continue;
+    views.push({ wc, chat: /\/(chat|project)\//.test(u) ? 0 : 1 });
+  }
+  views.sort((a, b) => a.chat - b.chat);
+  const why = [];
+  for (const v of views) {
+    try { const r = await v.wc.executeJavaScript(CLAUDE_STYLE_PROBE, true); if (r) return String(r); why.push('a view answered with nothing'); }
+    catch (er) { why.push(String((er && er.message) || er).slice(0, 120)); }
+  }
+  if (!views.length) return '';
+  return 'COULD NOT READ CLAUDE\u2019S PAGE\n' + why.join('\n');
+});
 ipcMain.handle('page-layout', async (e, id) => {
   if (!fromOwnWindow(e)) return '';
   const wc = webContents.fromId(Number(id));
