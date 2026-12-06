@@ -22142,26 +22142,49 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   // corner sizes a few of its surfaces end up with. It reads names, numbers and element shapes only, never any
   // words from a conversation. Asked for by hand from Settings, This App.
   const CLAUDE_STYLE_PROBE = `(() => {
-    const root = document.documentElement, cs = getComputedStyle(root), vars = [], seen = new Set();
-    for (const k of cs) if (k.slice(0, 2) === '--' && !seen.has(k)) { seen.add(k); vars.push(k + ': ' + cs.getPropertyValue(k).trim()); }
-    for (const sheet of document.styleSheets) {
-      let rules = null; try { rules = sheet.cssRules; } catch (e) { continue; }
-      for (const r of rules || []) { if (!r.style || !/^\s*(:root|html|body)/.test(r.selectorText || '')) continue;
-        for (const k of r.style) if (k.slice(0, 2) === '--' && !seen.has(k)) { seen.add(k); vars.push(k + ': ' + r.style.getPropertyValue(k).trim()); } }
+    const root = document.documentElement, cs = getComputedStyle(root);
+    // Every custom property the page declares, wherever it is declared: inside @media, @layer, @supports
+    // and @container too, and on any selector, not just the page root. Claude's colours live on .cds-root.
+    const where = new Map();
+    const take = rule => {
+      if (rule.style) { const sel = rule.selectorText || '(at-rule)';
+        for (const k of rule.style) if (k.slice(0, 2) === '--' && !where.has(k)) where.set(k, sel); }
+      let kids = null; try { kids = rule.cssRules; } catch (e) { kids = null; }
+      if (kids) for (const r of kids) take(r);
+    };
+    for (const sheet of document.styleSheets) { let rules = null; try { rules = sheet.cssRules; } catch (e) { continue; } for (const r of rules || []) take(r); }
+    for (const k of cs) if (k.slice(0, 2) === '--' && !where.has(k)) where.set(k, '(computed)');
+    // What each one actually comes out as here. A value read off the page root, or off the conversation
+    // when the root does not carry it.
+    const main = document.querySelector('main') || document.body;
+    const ms = main ? getComputedStyle(main) : null;
+    const COLOUR = /^(#|rgb|hsl|oklch|lab|lch|color\\(|color-mix|light-dark|currentColor|transparent|var\\(--cds-(alpha|gray|surface|role|oncolor))/i;
+    const colours = [], rest = [];
+    for (const k of [...where.keys()].sort()) {
+      let v = cs.getPropertyValue(k).trim();
+      if (!v && ms) v = ms.getPropertyValue(k).trim();
+      const line = k + ': ' + (v || '(not set here)') + (where.get(k) === '(computed)' ? '' : '   [' + where.get(k).slice(0, 48) + ']');
+      (COLOUR.test(v) ? colours : rest).push(line);
     }
     const look = (name, el) => { if (!el) return name + ': not found';
-      const s = getComputedStyle(el);
-      return name + ': background ' + s.backgroundColor + ', text ' + s.color + ', font ' + (s.fontFamily || '').split(',')[0] + ' at ' + s.fontSize + ', corners ' + s.borderRadius; };
-    const readable = [...document.styleSheets].filter(x => { try { return !!x.cssRules; } catch (e) { return false; } }).length;
+      const x = getComputedStyle(el);
+      return name + ': background ' + x.backgroundColor + ', text ' + x.color + ', font ' + (x.fontFamily || '').split(',')[0] + ' at ' + x.fontSize + ', corners ' + x.borderRadius + ', border ' + x.borderColor; };
+    const box = document.querySelector('[contenteditable="true"]');
+    const cap = (a, n) => a.length > n ? a.slice(0, n).concat('... and ' + (a.length - n) + ' more') : a;
     return [
-      'THEME: html class \"' + (root.getAttribute('class') || '') + '\", color-scheme ' + cs.colorScheme + ', Mac is dark: ' + matchMedia('(prefers-color-scheme: dark)').matches,
+      'THEME: html class "' + (root.getAttribute('class') || '') + '", color-scheme ' + cs.colorScheme + ', Mac is dark: ' + matchMedia('(prefers-color-scheme: dark)').matches,
       look('body', document.body),
-      look('main', document.querySelector('main')),
-      look('composer', document.querySelector('div[contenteditable=\"true\"]')),
-      'STYLESHEETS: ' + document.styleSheets.length + ', of which this app can read ' + readable,
+      look('main', main),
+      look('composer', box),
+      look('composer surround', box && box.closest('form, [class*=composer], [class*=Composer]')),
+      look('a message', document.querySelector('[data-testid*=message], [class*=message-], article')),
+      'STYLESHEETS: ' + document.styleSheets.length + ', of which this app can read ' + [...document.styleSheets].filter(x => { try { return !!x.cssRules; } catch (e) { return false; } }).length,
       '',
-      'CUSTOM PROPERTIES (' + vars.length + '):',
-      vars.sort().join('\\n') || '(none set on the page root)',
+      'COLOURS (' + colours.length + '):',
+      cap(colours, 150).join('\\n') || '(none)',
+      '',
+      'EVERYTHING ELSE (' + rest.length + ', names only):',
+      cap(rest.map(x => x.split(':')[0]), 200).join(', '),
     ].join('\\n');
   })()`;
   async function copyClaudeStyle() {
