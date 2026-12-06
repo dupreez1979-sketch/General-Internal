@@ -22188,9 +22188,19 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     ].join('\\n');
   })()`;
   async function copyClaudeStyle() {
+    // Claude's page is shown in more than one view: the main pane, the one behind a staff chat, and Clara's.
+    // Ask whichever one is open, starting with the pane you are looking at.
+    const seen = new Set(), tries = [];
+    for (const v of [view, botView, claraView, ...document.querySelectorAll('webview')]) {
+      if (!v || seen.has(v)) continue;
+      seen.add(v);
+      let u = ''; try { u = v.getURL() || ''; } catch (e) { continue; }
+      if (/(^|\.)claude\.ai$/i.test((() => { try { return new URL(u).hostname; } catch (e) { return ''; } })())) tries.push(v);
+    }
+    if (!tries.length) return toast('Open a Claude chat first, then try again.');
     let t = '';
-    try { t = await viewExec(CLAUDE_STYLE_PROBE); } catch (e) { t = ''; }
-    if (!t) return toast('Open Claude in the pane first, then try again.');
+    for (const v of tries) { try { t = await v.executeJavaScript(CLAUDE_STYLE_PROBE); } catch (e) { t = ''; } if (t) break; }
+    if (!t) return toast('Claude\u2019s page was not ready. Give it a moment, then try again.');
     try { await navigator.clipboard.writeText(String(t)); toast('Copied. It is colours, fonts and sizes only, none of your words. Paste it to Claude.'); }
     catch (e) { toast('That could not be copied. Try again.'); }
   }
