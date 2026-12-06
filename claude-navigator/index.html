@@ -19325,6 +19325,7 @@ body { width: max-content !important; min-width: 0 !important; }
       app: row => {
         row('Version', appVer || (isApp ? '' : 'In your web browser'), ...(isApp ? [updateReady ? [`Restart to Update to ${updateReady}`, () => window.navigatorApp.updateInstall()] : ['Check for Updates', () => checkForUpdates()]] : []));
         if (isApp) row('Diagnostics', 'A short report to paste when something looks wrong.', ['Copy', () => copyDiagnostics()]);
+        if (isApp) row('How Claude\u2019s Page Is Styled', 'The colours, fonts and corner sizes Claude\u2019s own page uses, to work out how far this app\u2019s look could be carried into the Claude pane. Names and numbers only, none of your words.', ['Copy', () => copyClaudeStyle()]);
         row('Keyboard Shortcuts', '', ['Show', leave(() => cosShortcutsHelp())]);
       },
     };
@@ -22137,6 +22138,39 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     ], { above: true });
   });
 
+  // What Claude's own page uses to style itself: the custom properties it sets, and the colours, fonts and
+  // corner sizes a few of its surfaces end up with. It reads names, numbers and element shapes only, never any
+  // words from a conversation. Asked for by hand from Settings, This App.
+  const CLAUDE_STYLE_PROBE = `(() => {
+    const root = document.documentElement, cs = getComputedStyle(root), vars = [], seen = new Set();
+    for (const k of cs) if (k.slice(0, 2) === '--' && !seen.has(k)) { seen.add(k); vars.push(k + ': ' + cs.getPropertyValue(k).trim()); }
+    for (const sheet of document.styleSheets) {
+      let rules = null; try { rules = sheet.cssRules; } catch (e) { continue; }
+      for (const r of rules || []) { if (!r.style || !/^\s*(:root|html|body)/.test(r.selectorText || '')) continue;
+        for (const k of r.style) if (k.slice(0, 2) === '--' && !seen.has(k)) { seen.add(k); vars.push(k + ': ' + r.style.getPropertyValue(k).trim()); } }
+    }
+    const look = (name, el) => { if (!el) return name + ': not found';
+      const s = getComputedStyle(el);
+      return name + ': background ' + s.backgroundColor + ', text ' + s.color + ', font ' + (s.fontFamily || '').split(',')[0] + ' at ' + s.fontSize + ', corners ' + s.borderRadius; };
+    const readable = [...document.styleSheets].filter(x => { try { return !!x.cssRules; } catch (e) { return false; } }).length;
+    return [
+      'THEME: html class \"' + (root.getAttribute('class') || '') + '\", color-scheme ' + cs.colorScheme + ', Mac is dark: ' + matchMedia('(prefers-color-scheme: dark)').matches,
+      look('body', document.body),
+      look('main', document.querySelector('main')),
+      look('composer', document.querySelector('div[contenteditable=\"true\"]')),
+      'STYLESHEETS: ' + document.styleSheets.length + ', of which this app can read ' + readable,
+      '',
+      'CUSTOM PROPERTIES (' + vars.length + '):',
+      vars.sort().join('\\n') || '(none set on the page root)',
+    ].join('\\n');
+  })()`;
+  async function copyClaudeStyle() {
+    let t = '';
+    try { t = await viewExec(CLAUDE_STYLE_PROBE); } catch (e) { t = ''; }
+    if (!t) return toast('Open Claude in the pane first, then try again.');
+    try { await navigator.clipboard.writeText(String(t)); toast('Copied. It is colours, fonts and sizes only, none of your words. Paste it to Claude.'); }
+    catch (e) { toast('That could not be copied. Try again.'); }
+  }
   function copyDiagnostics() {
     const pairs = Object.values(lib.related || {}).reduce((t, l) => t + l.length, 0);
     const report = { chats: (lib.chats || []).length, artifacts: (lib.artifacts || []).length, linkedPairs: pairs,
