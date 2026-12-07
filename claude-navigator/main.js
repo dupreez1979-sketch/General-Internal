@@ -1727,25 +1727,44 @@ const isOwnContents = wc => (!!mainWindow && !mainWindow.isDestroyed() && wc ===
 const fromOwnWindow = e => isOwnContents(e.sender) && e.senderFrame === e.sender.mainFrame;
 
 // ----- Match This App's Look: the Claude pane in this app's colours -----
-// The same two palettes index.html uses, so the pane and the window stay in step.
+// The same two palettes index.html uses, so the pane and the window stay in step. When a profile is on,
+// its colour washes through the pane as well: faintly over the surfaces, and at the strength you chose for
+// that profile (subtle, medium or bold) on your own message bubbles. Claude's type is left alone.
 const SKIN = {
   light: { page: '#ffffff', recess: '#ececec', popover: '#f4f4f4', line: '#dedede',
     field: 'rgba(0,0,0,.05)', hover: 'rgba(0,0,0,.045)', text: '#1d1d1f', muted: '#656a6e' },
   dark: { page: '#1e1e1e', recess: '#2b2b2b', popover: '#2a2a2a', line: '#3a3a3a',
     field: 'rgba(255,255,255,.08)', hover: 'rgba(255,255,255,.05)', text: '#f5f5f7', muted: '#98989d' },
 };
-const skinCss = () => {
+// Only a plain colour and a plain percentage are ever let through into Claude's page.
+const skinHex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : '');
+const skinPct = v => (/^(100|[1-9]?[0-9])%$/.test(String(v || '')) ? String(v) : '');
+let skinOn = null;          // null when off, else what the window last told us about the profile on show
+function skinCss() {
   const c = SKIN[require('electron').nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
-  return `.cds-root{
-    --cds-page-bg:${c.page};--cds-surface-1:${c.page};--cds-surface-2:${c.page};--cds-surface-3:${c.page};
-    --cds-surface-panel:${c.page};--cds-surface-0:${c.recess};--cds-surface-sidebar:${c.recess};
-    --cds-surface-popover:${c.popover};--cds-border-line:${c.line};--cds-border-line-muted:${c.line};
-    --cds-bg-neutral:${c.field};--cds-bg-user-message:${c.field};--cds-bg-neutral-hover:${c.hover};
+  const p = skinOn || {};
+  const tint = skinHex(p.tint), accent = skinHex(p.accent), on = skinHex(p.accentOn);
+  const second = skinHex(p.second) || tint;
+  const side = skinPct(p.side) || '14%', bar = skinPct(p.bar) || '7%';
+  const mix = (pct, over) => (tint ? `color-mix(in srgb, ${tint} ${pct}, ${over})` : over);
+  const css = [`.cds-root{
+    --cds-page-bg:${mix('4%', c.page)};--cds-surface-1:${mix('4%', c.page)};--cds-surface-2:${mix('4%', c.page)};
+    --cds-surface-3:${mix('4%', c.page)};--cds-surface-panel:${mix('4%', c.page)};
+    --cds-surface-0:${mix(bar, c.recess)};--cds-surface-sidebar:${mix(bar, c.recess)};
+    --cds-surface-popover:${mix('5%', c.popover)};
+    --cds-border-line:${mix('22%', c.line)};--cds-border-line-muted:${mix('14%', c.line)};
+    --cds-bg-neutral:${mix(bar, c.field)};--cds-bg-user-message:${mix(side, c.page)};
+    --cds-bg-neutral-hover:${c.hover};
     --cds-text-primary:${c.text};--cds-text-secondary:${c.muted};--cds-text-muted:${c.muted};
     --cds-radius:calc(.625rem * var(--cds-rem-scale,1));
-  }`;
-};
-let skinOn = false;
+  }`];
+  if (accent) css.push(`.cds-root{--cds-role-accent-fill:${accent};--cds-role-accent-fill-hover:${accent};--cds-text-accent:${accent};${on ? `--cds-role-accent-on:${on};` : ''}}`);
+  // One soft wash of the profile's second colour down the top of the conversation, so a profile has a
+  // place of its own rather than only a tinted grey. It is a background picture on the page's own main
+  // area: if Claude lays that out differently one day the wash simply stops showing.
+  if (second) css.push(`.cds-root main{background-image:linear-gradient(180deg,color-mix(in srgb,${second} 10%,transparent) 0,transparent 320px);background-repeat:no-repeat;background-attachment:local}`);
+  return css.join('\n');
+}
 const skinKey = new WeakMap();          // which stylesheet this app put into each view, so it can take it out again
 const skinClaude = wc => { let h = ''; try { h = new URL(wc.getURL() || '').hostname; } catch (e) { return false; } return /(^|\.)claude\.ai$/i.test(h); };
 async function skinApply(wc) {
@@ -1756,7 +1775,7 @@ async function skinApply(wc) {
   try { skinKey.set(wc, await wc.insertCSS(skinCss())); } catch (e) { /* not ready: the next dom-ready does it */ }
 }
 const skinAll = () => { for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && wc.getType() === 'webview') skinApply(wc); };
-ipcMain.handle('skin-set', (e, on) => { if (!fromOwnWindow(e)) return false; skinOn = !!on; skinAll(); return true; });
+ipcMain.handle('skin-set', (e, p) => { if (!fromOwnWindow(e)) return false; skinOn = p && typeof p === 'object' ? p : null; skinAll(); return true; });
 require('electron').nativeTheme.on('updated', () => { if (skinOn) skinAll(); });
 // Was the Send button really pressed, just now, by a person? (Used by Send, and by the Outbox when you are offline.)
 async function sawSendClick(e, id, sel = '.mail-compose [data-x="send"]') {

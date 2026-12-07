@@ -2949,8 +2949,6 @@
   // the colours in, because it can reach every Claude view and a window can only reach its own.
   const SKIN_STORE = 'claudeNavigator.matchLook';
   const skinOn = () => ls.get(SKIN_STORE) === 'on';
-  const skinTell = () => { if (isApp) try { window.navigatorApp.skinSet(skinOn()); } catch (e) { /* older app */ } };
-  skinTell();
   const HIDE_SIDEBAR_STORE = 'claudeNavigator.hideClaudeSidebar';
   const hideClaudeSidebar = () => ls.get(HIDE_SIDEBAR_STORE) !== 'off';
   // Closes Claude's own sidebar (Navigator and Chief of Staff already give you the navigation). Waits out
@@ -19752,6 +19750,18 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   const luminance = h => { const [r2, g, b] = hexToRgb(h).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * r2 + 0.7152 * g + 0.0722 * b; };
   const darken = (h, k) => '#' + hexToRgb(h).map(x => Math.round(x * (1 - k)).toString(16).padStart(2, '0')).join('');
   const TINTS = { subtle: ['7%', '4%'], medium: ['14%', '7%'], bold: ['26%', '13%'] };
+  // Tell the app which colours the Claude pane should wear: the profile on show, at the strength set for it.
+  // The app puts them in, because it can reach every Claude view and a window can only reach its own.
+  function skinTell() {
+    if (!isApp) return;
+    try {
+      if (!skinOn()) return void window.navigatorApp.skinSet(false);
+      const cs = getComputedStyle(document.documentElement);
+      const val = v => (cs.getPropertyValue(v) || '').trim();
+      const p = activeProfile(), [side, bar] = TINTS[(p && p.tint) || 'medium'] || TINTS.medium;
+      window.navigatorApp.skinSet({ tint: val('--tint'), accent: val('--accent'), accentOn: val('--accent-text'), second: val('--look-second'), side, bar });
+    } catch (e) { /* older app */ }
+  }
   function applyProfileTheme() {
     const p = activeProfile();
     const root = document.documentElement;
@@ -19787,6 +19797,7 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     dot.style.color = p && luminance(p.color || '#000000') > 0.6 ? '#000' : '#fff';
     if (isMac) btn.title = 'Switch profile (\u2303\u23251, 2, 3... and \u2303\u23250 for All Profiles)';
     profileSubPaint();
+    skinTell();
     { const sw = $('tlProf'); if (sw) { sw.className = p ? '' : 'all'; sw.innerHTML = `<span class="sq"></span><span class="nm"></span><span class="cv">${UI.chevDown}</span>`; const sq = sw.querySelector('.sq'); sq.style.background = p ? p.color : ''; sq.textContent = dot.textContent; sq.style.color = dot.style.color; sw.querySelector('.nm').textContent = p ? p.name : 'All Profiles'; sw.title = `${p ? p.name : 'All Profiles'}: click to switch profile`;
       // (the headers make room for the name: they were set out for the small square only)
       requestAnimationFrame(() => { try { const wd = sw.getBoundingClientRect().width; document.documentElement.style.setProperty('--tl-more', `${Math.max(0, Math.round((wd || 22 + 8 + Math.min(150, sw.querySelector('.nm').textContent.length * 7.5) + 16) - 22))}px`); } catch (e) { /* as it was */ } }); } }
