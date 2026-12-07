@@ -14614,6 +14614,8 @@ body { width: max-content !important; min-width: 0 !important; }
     if (hidden > 0) sd.appendChild(Object.assign(document.createElement('div'), { className: 'mail-note', textContent: `${hidden} more ${hidden === 1 ? 'account is' : 'accounts are'} in other profiles. Choose All Profiles to see ${hidden === 1 ? 'it' : 'them'}.` }));
   }
   const mailWho = p => (p && p.emailAddress && (p.emailAddress.name || p.emailAddress.address)) || '';
+  // Every address that is you, across the accounts in this profile.
+  const myMail = () => new Set((mailUi.accounts || []).map(a => String(a.email || '').toLowerCase()).filter(Boolean));
   const mailWhen = iso => {
     const d = new Date(iso), now = new Date();
     if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
@@ -14869,10 +14871,17 @@ body { width: max-content !important; min-width: 0 !important; }
       const tx = document.createElement('span'); tx.className = 'tx';
       tx.textContent = mailUi.loading ? 'Searching\u2026' : `${I.total > n ? `Best ${n} of ${I.total.toLocaleString()}` : `${n} found`}${I.loose ? ' (no email has every word, so these have some of them)' : ''}${I.asking ? ' \u00b7 asking Microsoft too\u2026' : I.server ? ` \u00b7 ${I.server} from Microsoft\u2019s search` : ''}`;
       bar.appendChild(tx);
+      if (!mailUi.loading && I.indexed && I.total > n) {
+        const mb = document.createElement('button'); mb.className = 'tb'; mb.innerHTML = '<span class="t"></span>';
+        mb.firstChild.textContent = 'Show More'; mb.title = `Add the next ${Math.min(300, I.total - n).toLocaleString()} to the list`;
+        mb.addEventListener('click', () => mailSearch(mailUi.search, true, true));
+        bar.appendChild(mb);
+      }
       const opt = (label, title, on, run) => { const b = document.createElement('button'); b.className = 'tb' + (on ? ' on' : ''); b.innerHTML = '<span class="t"></span>'; b.firstChild.textContent = label; b.title = title; b.addEventListener('click', run); bar.appendChild(b); };
       bar.appendChild(Object.assign(document.createElement('span'), { className: 'sp' }));
       if (s && s.acc !== '*' && mailVisible().length > 1) opt(O.scope === 'here' ? 'This Account' : 'All Accounts', 'Search every account, or only the one you are in', O.scope === 'here', () => { O.scope = O.scope === 'here' ? 'all' : 'here'; again(); });
-      opt(O.sort === 'date' ? 'Newest First' : 'Best Match', 'Put the best matches first, or the newest', O.sort === 'date', () => { O.sort = O.sort === 'date' ? 'best' : 'date'; again(); });
+      { const NEXT = { best: 'date', date: 'old', old: 'best' }, LBL = { best: 'Best Match', date: 'Newest First', old: 'Oldest First' };
+        opt(LBL[O.sort] || LBL.best, 'Best matches first, newest first, or oldest first', O.sort !== 'best', () => { O.sort = NEXT[O.sort] || 'date'; again(); }); }
       opt('Ask About These\u2026', 'Ask a question and have your Chief of Staff answer it from the emails found (the top twelve are given to Claude)', false, () => {
         const dq = mailDlg('mail-askstaff', '<h2>Ask about these emails</h2><textarea rows="3" placeholder="For example: what did Peter say he could contribute, and when?"></textarea><div class="dlg-actions"><button class="btn" data-x="cancel">Cancel</button><button class="btn-primary" data-x="ok">Ask</button></div>');
         const ta = dq.querySelector('textarea'); ta.focus();
@@ -14911,7 +14920,7 @@ body { width: max-content !important; min-width: 0 !important; }
     const list = document.createElement('div'); list.className = 'mail-list';
     if (mailUi.err) list.appendChild(Object.assign(document.createElement('div'), { className: 'mail-note', textContent: mailUi.err }));
     const sent = s && acc && ((mailUi.folders[acc.id] || {}).list || []).some(f => f.id === s.folder && (f.wk === 'sentitems' || f.wk === 'drafts' || f.wk === 'outbox'));
-    if (wide && sent) { const fh0 = col.querySelector('.mail-cols .hc[data-col="from"]'); if (fh0 && fh0.firstChild) fh0.firstChild.textContent = 'To'; }          // (in Sent and Drafts the column is who it went to)
+    if (wide && (sent || mailUi.search)) { const fh0 = col.querySelector('.mail-cols .hc[data-col="from"]'); if (fh0 && fh0.firstChild) fh0.firstChild.textContent = mailUi.search ? 'From / To' : 'To'; }          // (in Sent and Drafts the column is who it went to)
     mailUi.shutGroups = mailUi.shutGroups || {};
     let group = null;
     const shown = (mailUi.msgs || []).filter(x => !mailUi.onlyUnread || !x.isRead || (m && x.id === m.id));
@@ -14919,7 +14928,7 @@ body { width: max-content !important; min-width: 0 !important; }
     mailUi.openThreads = mailUi.openThreads || {};
     let rows = shown.map(x => ({ x }));
     const ms = wide && mailUi.sort ? mailUi.sort : null;
-    const msCmp = ms && gridCmp(ms.dir, r0 => ms.col === 'att' ? (r0.x.hasAttachments ? 0 : 1) : ms.col === 'date' ? new Date(r0.x.receivedDateTime).getTime() : ms.col === 'subject' ? (r0.x.subject || '').replace(/^\s*((re|fw|fwd):\s*)+/i, '') : (sent ? (r0.x.toRecipients || []).map(mailWho).join(', ') : mailWho(r0.x.from)));
+    const msCmp = ms && gridCmp(ms.dir, r0 => ms.col === 'att' ? (r0.x.hasAttachments ? 0 : 1) : ms.col === 'date' ? new Date(r0.x.receivedDateTime).getTime() : ms.col === 'subject' ? (r0.x.subject || '').replace(/^\s*((re|fw|fwd):\s*)+/i, '') : ((mailUi.search ? myMail().has(addrOf(r0.x.from)) : sent) ? (r0.x.toRecipients || []).map(mailWho).join(', ') : mailWho(r0.x.from)));
     if (ms && !(threads && !mailUi.search)) rows.sort(msCmp);
     if (threads && !mailUi.search) {
       const leads = new Map(); rows = [];
@@ -14947,8 +14956,11 @@ body { width: max-content !important; min-width: 0 !important; }
         list.appendChild(gh);
       }
       if (grouped && mailUi.shutGroups[g]) continue;
-      const who = sent ? (x.toRecipients || [])[0] : x.from;
-      const name = sent ? (x.toRecipients || []).map(mailWho).filter(Boolean).join(', ') || '(No recipients)' : mailWho(x.from) || '(No sender)';
+      // In Sent and Drafts the column is who it went to. A search spans every folder at once, so there each row
+      // shows the other person: who it came from, or who you sent it to when the email is one of yours.
+      const out = mailUi.search ? myMail().has(addrOf(x.from)) : sent;
+      const who = out ? (x.toRecipients || [])[0] : x.from;
+      const name = out ? (x.toRecipients || []).map(mailWho).filter(Boolean).join(', ') || '(No recipients)' : mailWho(x.from) || '(No sender)';
       const r = document.createElement('div');
       r.className = 'mail-m' + (x.isRead && !(more && !mailUi.openThreads[tk] && more.some(y => !y.isRead)) ? '' : ' unread') + (m && m.id === x.id && (!m._acc || m._acc === x._acc) ? ' on' : '') + (sub ? ' sub' : '');
       r.dataset.mid = `${x._acc || ''}|${x.id}`;
@@ -15402,26 +15414,31 @@ body { width: max-content !important; min-width: 0 !important; }
     if (!isApp || !window.navigatorApp.mailIndexBoxes) return;
     try { await window.navigatorApp.mailIndexBoxes((mailUi.accounts || []).filter(a => !a.needsSignIn).map(a => ({ acc: a.via || a.id, box: a.shared ? a.email : '' }))); mailUi.ix = await window.navigatorApp.mailIndexStatus(); } catch (e) { /* search falls back to Microsoft's */ }
   }
-  async function mailSearch(q, same) {
+  // more: keep what is on screen and fetch the next pageful from the index, rather than starting again.
+  async function mailSearch(q, same, more) {
     const s = mailState.sel;
     if (!s) return;
     if (!q) { mailUi.search = ''; mailUi.sInfo = null; return mailLoadMessages(true); }
     const O = mailUi.sOpt;
     if (!same) { O.skip = []; O.deep = false; }
     const seq = mailUi.seq = (mailUi.seq || 0) + 1;
-    mailUi.search = q; mailUi.loading = true; mailUi.msgs = null; mailUi.next = null; mailUi.msg = null; mailUi.msgBody = null; mailUi.err = ''; mailRenderMain();
+    const kept = more ? (mailUi.msgs || []) : [];
+    mailUi.search = q; mailUi.loading = true; mailUi.next = null; mailUi.err = '';
+    if (!more) { mailUi.msgs = null; mailUi.msg = null; mailUi.msgBody = null; }
+    mailRenderMain();
     const accs = O.scope === 'here' && s.acc !== '*' ? [s.acc] : mailVisible().filter(a => !a.needsSignIn).map(a => a.id);
     let local = null, st = null;
     if (isApp && window.navigatorApp.mailIndexSearch) {
-      try { local = await window.navigatorApp.mailIndexSearch(q, { accs, sort: O.sort === 'date' ? 'date' : '', skip: O.skip, limit: 150 }); st = mailUi.ix = await window.navigatorApp.mailIndexStatus(); } catch (e) { local = null; }
+      try { local = await window.navigatorApp.mailIndexSearch(q, { accs, sort: O.sort === 'best' ? '' : O.sort, skip: O.skip, limit: 300, offset: kept.length }); st = mailUi.ix = await window.navigatorApp.mailIndexStatus(); } catch (e) { local = null; }
     }
     if (mailUi.seq !== seq) return;
     const have = !!(local && local.ok);
     const unfinished = accs.filter(id => { const b = st && st.boxes.find(x => x.key === id); return !b || !b.complete; });
-    let got = have ? local.results : [];
+    let got = have ? kept.concat(local.results) : kept;
     const info = mailUi.sInfo = { chips: have ? local.chips : [], total: have ? local.total : 0, loose: have && local.loose, indexed: have, unfinished: unfinished.length, reading: unfinished.reduce((n, id) => n + (((st && st.boxes.find(x => x.key === id)) || {}).count || 0), 0), server: 0 };
     if (have) { mailUi.msgs = got; mailUi.loading = false; mailRenderMain(); }
-    const ask = !have ? accs : O.deep ? accs : unfinished;
+    // Microsoft is asked once for a search, not again each time you ask for more of the same one.
+    const ask = more ? [] : !have ? accs : O.deep ? accs : unfinished;
     if (ask.length) {
       const kql = have ? mailKql(local.parsed) : q.replace(/["\\]/g, ' ');
       if (kql.trim()) {
@@ -15436,7 +15453,7 @@ body { width: max-content !important; min-width: 0 !important; }
           const more = r.got.filter(x => !seen.has(`${x._acc}|${x.id}`));
           info.server = more.length;
           got = got.concat(more);
-          if (!have || O.sort === 'date') got.sort((x, y) => String(y.receivedDateTime).localeCompare(String(x.receivedDateTime)));
+          if (!have || O.sort !== 'best') got.sort((x, y) => (O.sort === 'old' ? 1 : -1) * String(y.receivedDateTime).localeCompare(String(x.receivedDateTime)));
         }
       }
     }

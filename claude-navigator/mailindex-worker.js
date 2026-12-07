@@ -129,6 +129,12 @@ function parse(q, skip = []) {
   return out;
 }
 
+// Turning the stored "Name addr, Name addr" back into the shape the rest of the app uses for people.
+const unPeople = v => String(v || '').split(/,\s*/).map(x => x.trim()).filter(Boolean).map(x => {
+  const m = /^(.*?)\s*([^\s<>@,]+@[^\s<>@,]+)$/.exec(x);
+  return { emailAddress: m ? { name: (m[1] || '').trim(), address: m[2] } : { name: x, address: '' } };
+});
+
 function search(q, opt = {}) {
   const P = parse(q, opt.skip || []);
   const accs = opt.accs && opt.accs.length ? new Set(opt.accs) : null;
@@ -150,18 +156,35 @@ function search(q, opt = {}) {
   let hits = [];
   const words = [P.text, ...P.phrases].filter(Boolean).join(' ');
   if (words) {
-    const run = combineWith => index.search(words, { combineWith, prefix: t => t.length > 2, fuzzy: t => (t.length > 3 ? 0.25 : 0), boost: { s: 3, w: 2, t: 1.2 }, filter: r => pass(docs.get(r.id)) });
+    // Only longer words are matched loosely. A short name like "Lena" is matched as it was typed, otherwise it also
+    // finds lane, lens and lean, and the real answer is pushed out by thousands of near-misses.
+    const run = combineWith => index.search(words, { combineWith, prefix: t => t.length > 3, fuzzy: t => (t.length > 5 ? 0.2 : 0), boost: { s: 3, w: 6, t: 4 }, filter: r => pass(docs.get(r.id)) });
     let found = run('AND');
     let loose = false;
     if (!found.length && words.split(/\s+/).length > 1) { found = run('OR'); loose = true; }
-    hits = found.map(r => { const d = docs.get(r.id); return { d, terms: r.terms, score: r.score * (1 + 0.35 * Math.exp(-(now - d.d) / (365 * 86400e3))) }; });
+    // A word typed in full, found in full in who an email is from or went to, counts for much more than the same
+    // word found loosely somewhere in a footer. An email where every word typed names a person comes first of all.
+    const typed = words.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    const near = (hay, w) => { const i = hay.indexOf(w); return i >= 0 && !/[a-z0-9]/.test(hay[i - 1] || ' ') && !/[a-z0-9]/.test(hay[i + w.length] || ' '); };
+    const bonus = d => {
+      const who = `${d.w || ''} ${d.t || ''}`.toLowerCase(), sub = (d.s || '').toLowerCase();
+      let people = 0, n = 0;
+      for (const w of typed) { if (near(who, w)) { people++; n += 2; } else if (near(sub, w)) n += 1; }
+      return (1 + 1.2 * (n / Math.max(1, typed.length))) * (typed.length && people === typed.length ? 3 : 1);
+    };
+    // Recent mail is usually what is wanted, and this reaches back a few years rather than months.
+    const fresh = d => 1 + 1.5 * Math.exp(-(now - d.d) / (2 * 365 * 86400e3));
+    hits = found.map(r => { const d = docs.get(r.id); return { d, terms: r.terms, score: r.score * bonus(d) * fresh(d) }; });
     P.loose = loose;
   } else {
     for (const d of docs.values()) if (pass(d)) hits.push({ d, terms: [], score: d.d });
   }
   const total = hits.length;
-  if (opt.sort === 'date' || !words) hits.sort((a, b) => b.d.d - a.d.d); else hits.sort((a, b) => b.score - a.score);
-  hits = hits.slice(0, Math.max(1, Math.min(500, opt.limit || 150)));
+  if (opt.sort === 'old') hits.sort((a, b) => a.d.d - b.d.d);
+  else if (opt.sort === 'date' || !words) hits.sort((a, b) => b.d.d - a.d.d);
+  else hits.sort((a, b) => b.score - a.score);
+  const from = Math.max(0, Math.min(total, opt.offset || 0));
+  hits = hits.slice(from, from + Math.max(1, Math.min(1000, opt.limit || 300)));
   const snippet = (d, terms) => {
     const text = d.x || d.p || '';
     const low = text.toLowerCase();
@@ -171,9 +194,9 @@ function search(q, opt = {}) {
     return '…' + text.slice(at - 50, at + 170);
   };
   return {
-    total, chips: P.chips, loose: !!P.loose, parsed: { text: P.text, phrases: P.phrases, from: P.from, to: P.to, subject: P.subject, has: P.has, unread: P.unread, after: P.after, before: P.before },
+    total, offset: from, chips: P.chips, loose: !!P.loose, parsed: { text: P.text, phrases: P.phrases, from: P.from, to: P.to, subject: P.subject, has: P.has, unread: P.unread, after: P.after, before: P.before },
     results: hits.map(({ d, terms }) => ({
-      id: d.i, _acc: d.a, _folder: d.f, subject: d.s, from: { emailAddress: { name: d.fn || '', address: d.fa || '' } }, _to: d.t || '',
+      id: d.i, _acc: d.a, _folder: d.f, subject: d.s, from: { emailAddress: { name: d.fn || '', address: d.fa || '' } }, _to: d.t || '', toRecipients: unPeople(d.t),
       receivedDateTime: new Date(d.d).toISOString(), bodyPreview: snippet(d, terms), isRead: !!d.r, hasAttachments: !!d.h, isDraft: !!d.dr, conversationId: d.c || '',
       flag: { flagStatus: 'notFlagged' },
     })),

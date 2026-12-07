@@ -1,8 +1,10 @@
 // Mail search: keeping the index (mailindex-worker.js) in step with your mailboxes.
 //
-// For each account, and each shared mailbox under it, every folder except Junk is read once from start to finish,
-// one page at a time and one request at a time, so the rest of Mail stays quick. After that only what changed is
-// asked for (Microsoft's "delta" links), every few minutes. Where it has got to is saved after every page, so
+// For each account, and each shared mailbox under it, every folder except Junk is read in newest first, one page at
+// a time and one request at a time, so the rest of Mail stays quick. Newest first matters: until a folder is
+// finished, what you can search is the part of it you are most likely to want. Every folder gives up its most
+// recent mail before any folder is read in deeply. Once a folder is all in, the app switches to asking Microsoft
+// only for what changed ("delta" links), every few minutes. Where it has got to is saved after every page, so
 // quitting the app loses nothing: it carries on from there next time.
 //
 // What is kept, on this Mac only, in the app's data folder: who an email is from and to, its subject, date, and
@@ -18,6 +20,7 @@ const dir = () => path.join(app.getPath('userData'), 'mailindex');
 const stateFile = () => path.join(dir(), 'state.json');
 const SELECT = 'subject,from,toRecipients,ccRecipients,receivedDateTime,bodyPreview,hasAttachments,isRead,isDraft,conversationId';
 const TEXT_MAX = 3000;
+const FIRST_PAGES = 8;                    // the newest ~200 of every folder, before any folder is read in deeply
 
 let worker = null, ready = null, seq = 0;
 const waiting = new Map();
@@ -108,36 +111,55 @@ async function syncBox(b) {
   // Folders that have gone: forget their mail.
   const live = new Set(folders.map(f => f.id));
   for (const id of Object.keys(st.folders)) if (!live.has(id)) { delete st.folders[id]; await ask({ op: 'dropFolder', acc: key, folder: id }); }
-  for (const f of folders) {
-    if (stopping) break;
-    const fs0 = st.folders[f.id] = Object.assign(st.folders[f.id] || {}, { name: f.name, total: f.total });
-    let noBody = !!fs0.noBody;
-    let link = fs0.link || `${who}/mailFolders/${f.id}/messages/delta?$select=${SELECT}${noBody ? '' : ',body'}`;
-    for (let page = 0; link && page < 4000 && !stopping; page++) {
-      await new Promise(res => setTimeout(res, 700));                 // unhurried: your own mail comes first
-      const r = await accounts.graphBg(b.acc, { path: link, prefer: 'outlook.body-content-type="text", odata.maxpagesize=25' });
-      if (!r.ok && (r.status === 429 || r.status === 503)) return rest(st, r.retryAfter);
-      if (!r.ok) {
-        // Some mailboxes will not give the text this way: carry on with the short preview Microsoft always gives.
-        if (!noBody && !fs0.link && (r.status === 400 || r.status === 501)) { noBody = fs0.noBody = true; link = `${who}/mailFolders/${f.id}/messages/delta?$select=${SELECT}`; continue; }
-        // A link that has gone stale: start this folder again.
-        if (fs0.link && (r.status === 410 || r.status === 400)) { delete fs0.link; fs0.done = false; link = `${who}/mailFolders/${f.id}/messages/delta?$select=${SELECT}${noBody ? '' : ',body'}`; continue; }
-        st.error = r.needsSignIn ? 'Sign in again' : r.error || 'Could not read mail'; saveState(); return;
-      }
-      const add = [], gone = [];
-      for (const m of r.data.value || []) { if (m['@removed']) gone.push(`${key}|${m.id}`); else if (m.receivedDateTime || m.subject !== undefined) add.push(toDoc(key, f.id, m)); }
-      if (gone.length) await ask({ op: 'remove', acc: key, keys: gone });
-      if (add.length) await ask({ op: 'add', acc: key, docs: add });
-      counts[key] = Math.max(0, (counts[key] || 0) + add.length - gone.length);
-      const next = r.data['@odata.nextLink'], delta = r.data['@odata.deltaLink'];
-      fs0.link = next || delta || fs0.link;
-      if (delta) fs0.done = true;
-      saveState();
-      link = next || null;
+  // Two rounds: every folder gives up its newest few hundred first, then they are read in deeply. So a big Inbox
+  // no longer keeps the rest of your mail out of search for hours.
+  for (const round of [0, 1]) {
+    for (const f of folders) {
+      if (stopping) return;
+      const fs0 = st.folders[f.id];
+      if (!round && fs0 && (fs0.backDone || fs0.done)) continue;      // nothing new to skim: its deep turn comes next
+      if (await syncFolder(b, key, who, st, f, round ? 4000 : FIRST_PAGES)) return;
     }
   }
   st.at = Date.now(); st.rests = 0;
   saveState();
+}
+
+// One folder, as far as maxPages will take it. Returns 'rest' when Microsoft asked the app to slow down.
+async function syncFolder(b, key, who, st, f, maxPages) {
+  const fs0 = st.folders[f.id] = Object.assign(st.folders[f.id] || {}, { name: f.name, total: f.total });
+  if (fs0.done && fs0.backDone === undefined) fs0.backDone = true;    // read in fully before the app worked this way
+  let noBody = !!fs0.noBody;
+  const body = () => (noBody ? '' : ',body');
+  const deltaStart = () => `${who}/mailFolders/${f.id}/messages/delta?$select=${SELECT}${body()}`;
+  const backStart = () => `${who}/mailFolders/${f.id}/messages?$orderby=receivedDateTime%20desc&$top=25&$select=${SELECT}${body()}`;
+  // Newest first until the folder is all in, then Microsoft's delta link for what changes from now on.
+  const back = !fs0.backDone;
+  let link = back ? (fs0.back || backStart()) : (fs0.link || deltaStart());
+  for (let page = 0; link && page < maxPages && !stopping; page++) {
+    await new Promise(res => setTimeout(res, 700));                 // unhurried: your own mail comes first
+    const r = await accounts.graphBg(b.acc, { path: link, prefer: 'outlook.body-content-type="text", odata.maxpagesize=25' });
+    if (!r.ok && (r.status === 429 || r.status === 503)) { rest(st, r.retryAfter); return 'rest'; }
+    if (!r.ok) {
+      // Some mailboxes will not give the text this way: carry on with the short preview Microsoft always gives.
+      const first = back ? !fs0.back : !fs0.link;
+      if (!noBody && first && (r.status === 400 || r.status === 501)) { noBody = fs0.noBody = true; link = back ? backStart() : deltaStart(); continue; }
+      // A link that has gone stale: start this part of the folder again.
+      if (!first && (r.status === 410 || r.status === 400)) { if (back) { delete fs0.back; link = backStart(); } else { delete fs0.link; fs0.done = false; link = deltaStart(); } continue; }
+      st.error = r.needsSignIn ? 'Sign in again' : r.error || 'Could not read mail'; saveState(); return 'stop';
+    }
+    const add = [], gone = [];
+    for (const m of r.data.value || []) { if (m['@removed']) gone.push(`${key}|${m.id}`); else if (m.receivedDateTime || m.subject !== undefined) add.push(toDoc(key, f.id, m)); }
+    if (gone.length) await ask({ op: 'remove', acc: key, keys: gone });
+    if (add.length) await ask({ op: 'add', acc: key, docs: add });
+    counts[key] = Math.max(0, (counts[key] || 0) + add.length - gone.length);
+    const next = r.data['@odata.nextLink'], delta = r.data['@odata.deltaLink'];
+    if (back) { fs0.back = next || fs0.back; if (!next) { fs0.backDone = true; delete fs0.back; } }
+    else { fs0.link = next || delta || fs0.link; if (delta) fs0.done = true; }
+    saveState();
+    link = next || null;
+  }
+  return '';
 }
 
 async function syncAll() {
@@ -171,7 +193,7 @@ function status() {
     running,
     boxes: boxes.map(b => {
       const k = keyOf(b), st = S.boxes[k] || { folders: {} }, fl = Object.values(st.folders);
-      return { restUntil: st.restUntil && st.restUntil > Date.now() ? st.restUntil : 0, key: k, count: counts[k] || 0, about: fl.reduce((n, f) => n + (f.total || 0), 0), folders: fl.length, done: fl.filter(f => f.done).length, complete: fl.length > 0 && fl.every(f => f.done), error: st.error || '', at: st.at || 0 };
+      return { restUntil: st.restUntil && st.restUntil > Date.now() ? st.restUntil : 0, key: k, count: counts[k] || 0, about: fl.reduce((n, f) => n + (f.total || 0), 0), folders: fl.length, done: fl.filter(f => f.backDone || f.done).length, complete: fl.length > 0 && fl.every(f => (f.backDone || f.done) && f.done), error: st.error || '', at: st.at || 0 };
     }),
   };
 }
