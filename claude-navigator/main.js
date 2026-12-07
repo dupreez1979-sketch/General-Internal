@@ -1747,22 +1747,31 @@ function skinCss() {
   const second = skinHex(p.second) || tint;
   const side = skinPct(p.side) || '14%', bar = skinPct(p.bar) || '7%';
   const mix = (pct, over) => (tint ? `color-mix(in srgb, ${tint} ${pct}, ${over})` : over);
-  const css = [`.cds-root{
-    --cds-page-bg:${mix('4%', c.page)};--cds-surface-1:${mix('4%', c.page)};--cds-surface-2:${mix('4%', c.page)};
-    --cds-surface-3:${mix('4%', c.page)};--cds-surface-panel:${mix('4%', c.page)};
-    --cds-surface-0:${mix(bar, c.recess)};--cds-surface-sidebar:${mix(bar, c.recess)};
-    --cds-surface-popover:${mix('5%', c.popover)};
-    --cds-border-line:${mix('22%', c.line)};--cds-border-line-muted:${mix('14%', c.line)};
-    --cds-bg-neutral:${mix(bar, c.field)};--cds-bg-user-message:${mix(side, c.page)};
-    --cds-bg-neutral-hover:${c.hover};
-    --cds-text-primary:${c.text};--cds-text-secondary:${c.muted};--cds-text-muted:${c.muted};
-    --cds-radius:calc(.625rem * var(--cds-rem-scale,1));
-  }`];
-  if (accent) css.push(`.cds-root{--cds-role-accent-fill:${accent};--cds-role-accent-fill-hover:${accent};--cds-text-accent:${accent};${on ? `--cds-role-accent-on:${on};` : ''}}`);
+  // Electron puts this stylesheet in at user level, which loses to the page's own rules, so every line
+  // has to say !important to count. The mask fix above does the same thing for the same reason.
+  const rule = (sel, pairs) => sel + '{' + pairs.filter(x => x[1]).map(x => `${x[0]}:${x[1]}!important`).join(';') + '}';
+  const page = mix('4%', c.page), recess = mix(bar, c.recess);
+  const css = [rule('.cds-root', [
+    ['--cds-page-bg', page], ['--cds-surface-1', page], ['--cds-surface-2', page], ['--cds-surface-3', page],
+    ['--cds-surface-panel', page], ['--cds-surface-0', recess], ['--cds-surface-sidebar', recess],
+    ['--cds-surface-popover', mix('5%', c.popover)],
+    ['--cds-border-line', mix('22%', c.line)], ['--cds-border-line-muted', mix('14%', c.line)],
+    ['--cds-bg-neutral', mix(bar, c.field)], ['--cds-bg-user-message', mix(side, c.page)],
+    ['--cds-bg-neutral-hover', c.hover],
+    ['--cds-text-primary', c.text], ['--cds-text-secondary', c.muted], ['--cds-text-muted', c.muted],
+    ['--cds-radius', 'calc(.625rem * var(--cds-rem-scale,1))'],
+  ])];
+  if (accent) css.push(rule('.cds-root', [
+    ['--cds-role-accent-fill', accent], ['--cds-role-accent-fill-hover', accent],
+    ['--cds-text-accent', accent], ['--cds-role-accent-on', on],
+  ]));
   // One soft wash of the profile's second colour down the top of the conversation, so a profile has a
   // place of its own rather than only a tinted grey. It is a background picture on the page's own main
   // area: if Claude lays that out differently one day the wash simply stops showing.
-  if (second) css.push(`.cds-root main{background-image:linear-gradient(180deg,color-mix(in srgb,${second} 10%,transparent) 0,transparent 320px);background-repeat:no-repeat;background-attachment:local}`);
+  if (second) css.push(rule('.cds-root main', [
+    ['background-image', `linear-gradient(180deg,color-mix(in srgb,${second} 10%,transparent) 0,transparent 320px)`],
+    ['background-repeat', 'no-repeat'], ['background-attachment', 'local'],
+  ]));
   return css.join('\n');
 }
 const skinKey = new WeakMap();          // which stylesheet this app put into each view, so it can take it out again
