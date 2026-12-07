@@ -72,6 +72,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('navigatorApp
   dictationStart: () => ipcRenderer.invoke('dictation-start'),
   pageLayout: id => ipcRenderer.invoke('page-layout', id),
   claudeStyle: () => ipcRenderer.invoke('claude-style'),
+  skinSet: on => ipcRenderer.invoke('skin-set', !!on),
   phonePublish: (docs, push) => ipcRenderer.invoke('phone-publish', docs, push),
   chatFileOpen: (chatUrl, name) => ipcRenderer.invoke('chat-file-open', chatUrl, name),
   phoneChanges: () => ipcRenderer.invoke('phone-changes'),

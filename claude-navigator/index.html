@@ -5625,6 +5625,12 @@
   // ---------- Claude's own sidebar: hidden by default ----------
   // Presses Claude's own "close sidebar" button once per page load, so Claude remembers it.
   // You can still open it with Claude's button; turn this off in the ... menu.
+  // Match This App's Look: the Claude pane takes this app's greys, lines and corners. The app itself puts
+  // the colours in, because it can reach every Claude view and a window can only reach its own.
+  const SKIN_STORE = 'claudeNavigator.matchLook';
+  const skinOn = () => ls.get(SKIN_STORE) === 'on';
+  const skinTell = () => { if (isApp) try { window.navigatorApp.skinSet(skinOn()); } catch (e) { /* older app */ } };
+  skinTell();
   const HIDE_SIDEBAR_STORE = 'claudeNavigator.hideClaudeSidebar';
   const hideClaudeSidebar = () => ls.get(HIDE_SIDEBAR_STORE) !== 'off';
   // Closes Claude's own sidebar (Navigator and Chief of Staff already give you the navigation). Waits out
@@ -19325,6 +19331,11 @@ body { width: max-content !important; min-width: 0 !important; }
       app: row => {
         row('Version', appVer || (isApp ? '' : 'In your web browser'), ...(isApp ? [updateReady ? [`Restart to Update to ${updateReady}`, () => window.navigatorApp.updateInstall()] : ['Check for Updates', () => checkForUpdates()]] : []));
         if (isApp) row('Diagnostics', 'A short report to paste when something looks wrong.', ['Copy', () => copyDiagnostics()]);
+        if (isApp) row('Match This App\u2019s Look', skinOn()
+          ? 'On. The Claude pane uses this app\u2019s greys, lines and corners, so it sits in the window rather than on top of it. Claude\u2019s own blue and its type are left as they are.'
+          : 'Off. The Claude pane looks as it does in a web browser.',
+          [skinOn() ? 'Turn Off' : 'Turn On', () => { ls.set(SKIN_STORE, skinOn() ? 'off' : 'on'); skinTell(); show();
+            toast(skinOn() ? 'The Claude pane now uses this app\u2019s colours.' : 'The Claude pane is back to its own colours.'); }]);
         if (isApp) row('How Claude\u2019s Page Is Styled', 'The colours, fonts and corner sizes Claude\u2019s own page uses, to work out how far this app\u2019s look could be carried into the Claude pane. Names and numbers only, none of your words.', ['Copy', () => copyClaudeStyle()]);
         row('Keyboard Shortcuts', '', ['Show', leave(() => cosShortcutsHelp())]);
       },

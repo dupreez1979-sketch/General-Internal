@@ -307,6 +307,14 @@ app.on('web-contents-created', (_event, contents) => {
   // see-through window that mask can draw the whole list black, so the fade is switched off for those lists only.
   // Nothing else on Claude's page is touched.
   try { if (contents.getType() === 'webview') contents.on('dom-ready', () => { contents.insertCSS('[class*="mask-image:linear-gradient"],[class*="mask-b-"],[class*="mask-t-"],[class*="mask-y-"],[class*="mask-linear"],[style*="mask-image: linear-gradient"],[style*="mask-image:linear-gradient"]{-webkit-mask-image:none!important;mask-image:none!important}').catch(() => {}); }); } catch (e) { /* drawn as before */ }
+  // The Claude pane wearing this app's colours. Claude's page names its own surfaces, lines and text, so
+  // this sets those names to the values this app already uses and nothing else: no class names are touched,
+  // so a change at Claude's end makes the skin stop applying rather than break anything. Claude's own blue
+  // and its type are left alone on purpose: an embed that borrows the chrome but keeps the product's voice
+  // reads as part of the window, where one that borrows everything reads as a disguise.
+  // The values are fixed here. Nothing from a window is put into Claude's page.
+  if (contents.getType() === 'webview') contents.on('dom-ready', () => skinApply(contents));
+
   // Lock down the embedded Claude pane: no Node access, fixed session.
   contents.on('will-attach-webview', (_e, webPreferences, params) => {
     delete webPreferences.preload;
@@ -1717,6 +1725,39 @@ function watchRealClicks(win) {
 // The app's own windows: the main one, and any app you have opened in a window of its own.
 const isOwnContents = wc => (!!mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents) || [...appWindows.values()].some(w => !w.isDestroyed() && w.webContents === wc);
 const fromOwnWindow = e => isOwnContents(e.sender) && e.senderFrame === e.sender.mainFrame;
+
+// ----- Match This App's Look: the Claude pane in this app's colours -----
+// The same two palettes index.html uses, so the pane and the window stay in step.
+const SKIN = {
+  light: { page: '#ffffff', recess: '#ececec', popover: '#f4f4f4', line: '#dedede',
+    field: 'rgba(0,0,0,.05)', hover: 'rgba(0,0,0,.045)', text: '#1d1d1f', muted: '#656a6e' },
+  dark: { page: '#1e1e1e', recess: '#2b2b2b', popover: '#2a2a2a', line: '#3a3a3a',
+    field: 'rgba(255,255,255,.08)', hover: 'rgba(255,255,255,.05)', text: '#f5f5f7', muted: '#98989d' },
+};
+const skinCss = () => {
+  const c = SKIN[require('electron').nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
+  return `.cds-root{
+    --cds-page-bg:${c.page};--cds-surface-1:${c.page};--cds-surface-2:${c.page};--cds-surface-3:${c.page};
+    --cds-surface-panel:${c.page};--cds-surface-0:${c.recess};--cds-surface-sidebar:${c.recess};
+    --cds-surface-popover:${c.popover};--cds-border-line:${c.line};--cds-border-line-muted:${c.line};
+    --cds-bg-neutral:${c.field};--cds-bg-user-message:${c.field};--cds-bg-neutral-hover:${c.hover};
+    --cds-text-primary:${c.text};--cds-text-secondary:${c.muted};--cds-text-muted:${c.muted};
+    --cds-radius:calc(.625rem * var(--cds-rem-scale,1));
+  }`;
+};
+let skinOn = false;
+const skinKey = new WeakMap();          // which stylesheet this app put into each view, so it can take it out again
+const skinClaude = wc => { let h = ''; try { h = new URL(wc.getURL() || '').hostname; } catch (e) { return false; } return /(^|\.)claude\.ai$/i.test(h); };
+async function skinApply(wc) {
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
+  const had = skinKey.get(wc);
+  if (had) { try { await wc.removeInsertedCSS(had); } catch (e) { /* the page moved on */ } skinKey.delete(wc); }
+  if (!skinOn || !skinClaude(wc)) return;
+  try { skinKey.set(wc, await wc.insertCSS(skinCss())); } catch (e) { /* not ready: the next dom-ready does it */ }
+}
+const skinAll = () => { for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && wc.getType() === 'webview') skinApply(wc); };
+ipcMain.handle('skin-set', (e, on) => { if (!fromOwnWindow(e)) return false; skinOn = !!on; skinAll(); return true; });
+require('electron').nativeTheme.on('updated', () => { if (skinOn) skinAll(); });
 // Was the Send button really pressed, just now, by a person? (Used by Send, and by the Outbox when you are offline.)
 async function sawSendClick(e, id, sel = '.mail-compose [data-x="send"]') {
   if (!fromOwnWindow(e)) return false;
