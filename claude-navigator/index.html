@@ -19403,6 +19403,7 @@ body { width: max-content !important; min-width: 0 !important; }
           [skinOn() ? 'Turn Off' : 'Turn On', () => { ls.set(SKIN_STORE, skinOn() ? 'off' : 'on'); skinTell(); show();
             toast(skinOn() ? 'The Claude pane now uses this app\u2019s colours.' : 'The Claude pane is back to its own colours.'); }]);
         if (isApp) row('How Claude\u2019s Page Is Styled', 'The colours, fonts and corner sizes Claude\u2019s own page uses, to work out how far this app\u2019s look could be carried into the Claude pane. Names and numbers only, none of your words.', ['Copy', () => copyClaudeStyle()]);
+        if (isApp) row('Is The Skin Working', 'Asks Claude\u2019s page what the skin actually did, instead of judging it by eye. Says whether the colours reached the app, whether the stylesheet landed on the page, and what the page is really painted with. Names, numbers and colours only, none of your words.', ['Copy', () => copySkinCheck()]);
         row('Keyboard Shortcuts', '', ['Show', leave(() => cosShortcutsHelp())]);
       },
     };
@@ -22216,6 +22217,13 @@ const why = String(c.why || '').replace(/\s+/g, ' ').trim().slice(0, 400);
     ], { above: true });
   });
 
+  async function copySkinCheck() {
+    let t = '';
+    try { t = await window.navigatorApp.skinCheck(); } catch (e) { t = ''; }
+    if (!t) return toast('This app is too old for that check. Install the latest version.');
+    try { await navigator.clipboard.writeText(String(t)); toast('Copied. Paste it to Claude.'); }
+    catch (e) { toast('That could not be copied. Try again.'); }
+  }
   async function copyClaudeStyle() {
     let t = '';
     try { t = await window.navigatorApp.claudeStyle(); } catch (e) { t = ''; }

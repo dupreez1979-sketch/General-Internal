@@ -54,7 +54,19 @@ io.open('/tmp/mac.js','w',encoding='utf-8').write('\n;\n'.join(b))
 " && node --check /tmp/mac.js
 ```
 
-The `PostToolUse` hook in `.claude/settings.json` runs exactly this after every edit to `index.html` and blocks on a syntax error, so a broken edit cannot be left behind quietly. It does not catch logic errors. Nothing here has a test suite, so prove behaviour by driving the real code: the mail scoring work was verified by stubbing `process.parentPort` and running `mailindex-worker.js` against thousands of synthetic documents.
+The `PostToolUse` hook in `.claude/settings.json` runs exactly this after every edit to `index.html` and blocks on a syntax error, so a broken edit cannot be left behind quietly. It does not catch logic errors. Nothing here has a test runner, so prove behaviour by driving the real code: the mail scoring work was verified by stubbing `process.parentPort` and running `mailindex-worker.js` against thousands of synthetic documents.
+
+`node test/skin.js` checks the skin survives the trip from the window to Claude's page. Write tests this way, lifting the real code out of the file with a regex rather than retyping it, so the test cannot pass against a copy that no longer exists.
+
+## Prove it on the page, do not judge it by eye
+
+The skin was dead for several releases while the CSS kept being rewritten, because nothing ever asked the page what had happened. The stylesheet now carries `--nav-skin-live: 1`, which nothing uses, and Settings has **Is The Skin Working**, which reports the whole chain: what the window sent, what main accepted, whether the stylesheet landed, and what the page is really painted with. Three answers, three different faults:
+
+- **no `.cds-root`** on the page: the selector is wrong, Claude renamed things.
+- **`.cds-root` but no sentinel**: the stylesheet never went in, or it lost the cascade.
+- **sentinel present, page still grey**: Claude no longer paints itself from those variables.
+
+Run that before changing a single declaration. Any webview styling has the same trap, so give it a sentinel too.
 
 ## Gotchas that have cost real time
 
@@ -74,7 +86,13 @@ In `main.js`:
 - header `anthropic-version: '2026-10-21'`
 - `fast` sends `thinking: { type: 'disabled' }` and `output_config: { effort: 'low' }`
 
-There is no prompt caching anywhere (`cache_control` appears nowhere) and no streaming.
+The system prompt is sent as a cached block once it is over `CACHE_MIN` characters, because it is the same
+on every call. Below roughly 512 tokens nothing caches and nothing is charged for trying. A `fast` question
+over `FAST_MAX` characters is promoted to `smart`: Haiku charges five times as much for every token in a
+request once it passes 100,000 tokens, and the answer does not say it happened. There is no streaming.
+
+The running cost in Settings (`API_PRICE`, `fastUse` in `index.html`) prices fresh, cached and written
+tokens separately. If you change what is cached, change that too, or the figure quietly understates itself.
 
 ## Publishing
 

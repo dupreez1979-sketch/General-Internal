@@ -1740,6 +1740,7 @@ const SKIN = {
 const skinHex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : '');
 const skinPct = v => (/^(100|[1-9]?[0-9])%$/.test(String(v || '')) ? String(v) : '');
 let skinOn = null;          // null when off, else what the window last told us about the profile on show
+let skinRaw = 'nothing yet';   // the payload exactly as it arrived, for the self-check
 function skinCss() {
   const c = SKIN[require('electron').nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
   const p = skinOn || {};
@@ -1752,6 +1753,7 @@ function skinCss() {
   const rule = (sel, pairs) => sel + '{' + pairs.filter(x => x[1]).map(x => `${x[0]}:${x[1]}!important`).join(';') + '}';
   const page = mix('4%', c.page), recess = mix(bar, c.recess);
   const css = [rule('.cds-root', [
+    ['--nav-skin-live', '1'],      // the self-check looks for this, so a skin that is not landing says so
     ['--cds-page-bg', page], ['--cds-surface-1', page], ['--cds-surface-2', page], ['--cds-surface-3', page],
     ['--cds-surface-panel', page], ['--cds-surface-0', recess], ['--cds-surface-sidebar', recess],
     ['--cds-surface-popover', mix('5%', c.popover)],
@@ -1784,7 +1786,64 @@ async function skinApply(wc) {
   try { skinKey.set(wc, await wc.insertCSS(skinCss())); } catch (e) { /* not ready: the next dom-ready does it */ }
 }
 const skinAll = () => { for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && wc.getType() === 'webview') skinApply(wc); };
-ipcMain.handle('skin-set', (e, p) => { if (!fromOwnWindow(e)) return false; skinOn = p && typeof p === 'object' ? p : null; skinAll(); return true; });
+ipcMain.handle('skin-set', (e, p) => {
+  if (!fromOwnWindow(e)) return false;
+  try { skinRaw = typeof p + ' ' + JSON.stringify(p); } catch (er) { skinRaw = typeof p; }
+  skinOn = p && typeof p === 'object' ? p : null;
+  skinAll();
+  return true;
+});
+// Asks Claude's own page what happened, rather than judging the skin by eye. Three different answers mean
+// three different faults: no .cds-root means the selector is wrong, no sentinel means the stylesheet never
+// landed or lost the cascade, and a sentinel with the page still grey means Claude no longer paints itself
+// from those variables. Names, numbers and colours only, none of the conversation.
+const SKIN_PROBE = `(() => {
+  const txt = [], root = document.documentElement;
+  const cds = document.querySelector('.cds-root');
+  const where = cds ? '.cds-root' : 'html';
+  const cs = getComputedStyle(cds || root);
+  txt.push('  page: ' + location.pathname);
+  txt.push('  html class: "' + (root.getAttribute('class') || '').slice(0, 120) + '"');
+  txt.push('  .cds-root elements: ' + document.querySelectorAll('.cds-root').length + ', main elements: ' + document.querySelectorAll('main').length);
+  txt.push('  SENTINEL --nav-skin-live on ' + where + ': "' + cs.getPropertyValue('--nav-skin-live').trim() + '"  (want "1")');
+  txt.push('  variables as the page sees them, on ' + where + ':');
+  for (const n of ['--cds-page-bg', '--cds-surface-sidebar', '--cds-surface-0', '--cds-bg-user-message', '--cds-role-accent-fill', '--cds-text-primary']) {
+    txt.push('    ' + n + ': ' + (cs.getPropertyValue(n).trim() || '(not set)'));
+  }
+  const px = (name, el) => txt.push('    ' + name + ': ' + (el ? getComputedStyle(el).backgroundColor : 'not found'));
+  txt.push('  what is actually painted:');
+  px('body', document.body);
+  px('main', document.querySelector('main'));
+  px('sidebar', document.querySelector('nav, [class*=sidebar i], [data-testid*=sidebar]'));
+  const fam = new Map();
+  for (const k of cs) { if (k.slice(0, 2) !== '--') continue; const p = k.split('-').slice(0, 3).join('-'); fam.set(p, (fam.get(p) || 0) + 1); }
+  txt.push('  custom property families on ' + where + ': ' + ([...fam].sort((a, b) => b[1] - a[1]).slice(0, 8).map(x => x[0] + '-* ' + x[1]).join(', ') || '(none)'));
+  txt.push('  stylesheets on the page: ' + document.styleSheets.length);
+  return txt.join('\\n');
+})()`;
+ipcMain.handle('skin-check', async e => {
+  if (!fromOwnWindow(e)) return '';
+  const out = ['SKIN SELF-CHECK', '', 'THIS APP', '  skin is on: ' + (skinOn ? 'yes' : 'NO')];
+  out.push('  what the window sent: ' + String(skinRaw).slice(0, 300));
+  if (skinOn) out.push('  colours accepted: tint ' + (skinHex(skinOn.tint) || 'REJECTED') + ', accent ' + (skinHex(skinOn.accent) || 'REJECTED')
+    + ', second ' + (skinHex(skinOn.second) || 'REJECTED') + ', side ' + (skinPct(skinOn.side) || 'default') + ', bar ' + (skinPct(skinOn.bar) || 'default'));
+  const css = skinOn ? skinCss() : '';
+  out.push('  stylesheet built: ' + css.length + ' characters, ' + (css ? css.split('}').length - 1 : 0) + ' rules');
+  out.push('  Mac is dark: ' + require('electron').nativeTheme.shouldUseDarkColors);
+  const live = webContents.getAllWebContents().filter(wc => !wc.isDestroyed());
+  out.push('  views open: ' + (live.map(wc => wc.getType()).join(', ') || '(none)'));
+  const claude = live.filter(wc => wc.getType() === 'webview' && skinClaude(wc));
+  out.push('  Claude views: ' + claude.length + ', of those holding this app\u2019s stylesheet: ' + claude.filter(wc => skinKey.get(wc)).length);
+  if (css) out.push('', 'THE STYLESHEET IT PUTS IN', css.replace(/;/g, ';\n    ').slice(0, 1800));
+  for (const wc of claude) {
+    out.push('', 'CLAUDE\u2019S PAGE SAYS');
+    try { const r = await wc.executeJavaScript(SKIN_PROBE, true); out.push(String(r)); }
+    catch (er) { out.push('  could not be read: ' + String((er && er.message) || er).slice(0, 160)); }
+    break;
+  }
+  if (!claude.length) out.push('', 'No Claude view was open, so the page could not be asked. Open a chat and try again.');
+  return out.join('\n');
+});
 require('electron').nativeTheme.on('updated', () => { if (skinOn) skinAll(); });
 // Was the Send button really pressed, just now, by a person? (Used by Send, and by the Outbox when you are offline.)
 async function sawSendClick(e, id, sel = '.mail-compose [data-x="send"]') {

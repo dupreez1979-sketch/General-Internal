@@ -72,7 +72,11 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('navigatorApp
   dictationStart: () => ipcRenderer.invoke('dictation-start'),
   pageLayout: id => ipcRenderer.invoke('page-layout', id),
   claudeStyle: () => ipcRenderer.invoke('claude-style'),
-  skinSet: on => ipcRenderer.invoke('skin-set', !!on),
+  skinSet: p => ipcRenderer.invoke('skin-set', p && typeof p === 'object' ? {
+    tint: String(p.tint || ''), accent: String(p.accent || ''), accentOn: String(p.accentOn || ''),
+    second: String(p.second || ''), side: String(p.side || ''), bar: String(p.bar || ''),
+  } : null),
+  skinCheck: () => ipcRenderer.invoke('skin-check'),
   phonePublish: (docs, push) => ipcRenderer.invoke('phone-publish', docs, push),
   chatFileOpen: (chatUrl, name) => ipcRenderer.invoke('chat-file-open', chatUrl, name),
   phoneChanges: () => ipcRenderer.invoke('phone-changes'),
