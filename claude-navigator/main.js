@@ -2434,14 +2434,27 @@ ipcMain.handle('api-key-set', (e, key) => {
 // read an email, list the calendar, ask the meeting notes). The window runs a tool when the model asks and calls again.
 // Two models only, both fixed here: the fast one, and the middle one for drafts and harder questions.
 const API_TIERS = { fast: { model: API_MODEL, top: 1000 }, smart: { model: 'claude-sonnet-5-5', top: 4000 } };
+// Haiku charges five times as much, for every token in the request, once one passes 100,000 tokens, and
+// nothing in the answer says it happened. This is the length, in characters of JSON, where a question is
+// sent to Sonnet instead: it is one flat price however long it is, and a question this long was never a
+// Haiku question anyway. Well under the cliff on purpose, because the system prompt and tools count too.
+const FAST_MAX = 240000;
+// A system prompt is the same on every call, so it is worth caching: reading it from the cache costs a
+// tenth of reading it afresh, or a fiftieth on Sonnet. Below roughly 512 tokens nothing is cached and
+// nothing is charged for trying, so a short prompt is sent plainly rather than wrapped for no gain.
+const CACHE_MIN = 2000;
+const sysBlock = t => (t.length >= CACHE_MIN ? [{ type: 'text', text: t, cache_control: { type: 'ephemeral' } }] : t);
 ipcMain.handle('api-run', async (e, req) => {
   if (!fromOwnWindow(e) || !req || typeof req !== 'object') return null;
   const key = apiKeyGet(); if (!key) return { error: 'no key' };
-  const tier = API_TIERS[req.tier] ? req.tier : 'fast', T = API_TIERS[tier];
   const messages = Array.isArray(req.messages) ? req.messages.slice(-24) : [];
-  if (!messages.length || JSON.stringify(messages).length > 400000) return { error: 'too much to send' };
+  const bulk = JSON.stringify(messages).length;
+  if (!messages.length || bulk > 400000) return { error: 'too much to send' };
+  let tier = API_TIERS[req.tier] ? req.tier : 'fast';
+  if (tier === 'fast' && bulk > FAST_MAX) tier = 'smart';      // too long to ask Haiku without paying five times over
+  const T = API_TIERS[tier];
   const tools = Array.isArray(req.tools) ? req.tools.slice(0, 8) : [];
-  const body = { model: T.model, max_tokens: Math.max(64, Math.min(T.top, +req.max || 400)), system: String(req.system || '').slice(0, 20000), messages, output_config: { effort: tier === 'fast' ? 'low' : 'medium' } };
+  const body = { model: T.model, max_tokens: Math.max(64, Math.min(T.top, +req.max || 400)), system: sysBlock(String(req.system || '').slice(0, 20000)), messages, output_config: { effort: tier === 'fast' ? 'low' : 'medium' } };
   if (tier === 'fast') body.thinking = { type: 'disabled' };
   if (tools.length) body.tools = tools;
   if (tools.length && req.lastRound) body.tool_choice = { type: 'none' };      // the last round: it must answer, not look again
@@ -2454,7 +2467,7 @@ ipcMain.handle('api-run', async (e, req) => {
     const content = Array.isArray(j.content) ? j.content : [], said = content.filter(c => c.type === 'text').map(c => c.text).join('\n');
     if (j.stop_reason === 'refusal') return { error: 'Claude declined to answer that', ms, in: u.input_tokens || 0, out: u.output_tokens || 0, tier };
     if (j.stop_reason === 'max_tokens' && !said.trim()) return { error: 'the answer ran out of room', ms, in: u.input_tokens || 0, out: u.output_tokens || 0, tier };
-    return { content, text: said, stop: j.stop_reason || '', ms, in: u.input_tokens || 0, out: u.output_tokens || 0, model: j.model || '', tier };
+    return { content, text: said, stop: j.stop_reason || '', ms, in: u.input_tokens || 0, out: u.output_tokens || 0, cached: u.cache_read_input_tokens || 0, wrote: u.cache_creation_input_tokens || 0, model: j.model || '', tier };
   } catch (er) { return { error: ctl.signal.aborted ? `no answer in ${Math.round(wait / 1000)} seconds` : String(er && er.message || er).slice(0, 160), ms: Date.now() - started, tier }; }
   finally { clearTimeout(timer); }
 });
@@ -2467,12 +2480,12 @@ ipcMain.handle('api-ask', async (e, system, turns, max) => {
   const started = Date.now(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
   try {
     const r = await net.fetch(apiBase() + '/v1/messages', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21' },
-      body: JSON.stringify({ model: API_MODEL, max_tokens: Math.max(64, Math.min(800, +max || 320)), system: String(system || '').slice(0, 12000), messages, thinking: { type: 'disabled' }, output_config: { effort: 'low' } }) });
+      body: JSON.stringify({ model: API_MODEL, max_tokens: Math.max(64, Math.min(800, +max || 320)), system: sysBlock(String(system || '').slice(0, 12000)), messages, thinking: { type: 'disabled' }, output_config: { effort: 'low' } }) });
     const j = await r.json().catch(() => ({})), ms = Date.now() - started, u = j.usage || {};
     if (!r.ok) return { error: String((j.error && j.error.message) || `the API answered ${r.status}`).slice(0, 200), status: r.status, ms };
     const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
     if (j.stop_reason === 'refusal' || !text) return { error: j.stop_reason === 'refusal' ? 'declined' : 'empty answer', ms, in: u.input_tokens || 0, out: u.output_tokens || 0 };
-    return { text, ms, in: u.input_tokens || 0, out: u.output_tokens || 0, model: j.model || '' };
+    return { text, ms, in: u.input_tokens || 0, out: u.output_tokens || 0, cached: u.cache_read_input_tokens || 0, wrote: u.cache_creation_input_tokens || 0, model: j.model || '' };
   } catch (er) { return { error: ctl.signal.aborted ? 'no answer in 30 seconds' : String(er && er.message || er).slice(0, 160), ms: Date.now() - started }; }
   finally { clearTimeout(timer); }
 });

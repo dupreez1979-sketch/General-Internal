@@ -19228,7 +19228,9 @@ body { width: max-content !important; min-width: 0 !important; }
   const fastS = { hasKey: false, model: '', keyBad: false };
   const fastLoad = async () => { try { const r = isApp && window.navigatorApp.apiStatus ? await window.navigatorApp.apiStatus() : null; if (r) { fastS.hasKey = !!r.hasKey; fastS.model = r.model || ''; } } catch (e) { /* older app */ } return fastS; };
   setTimeout(fastLoad, 2500);
-  const API_PRICE = { fast: [0.10, 0.50], smart: [2, 10] };       // US dollars per million tokens in and out
+  // US dollars per million tokens: fresh in, out, read from the cache, written to it. A cached read costs
+  // a tenth of a fresh one on Haiku and a twentieth on Sonnet, and a write costs a quarter more than fresh.
+  const API_PRICE = { fast: [0.10, 0.50, 0.01, 0.125], smart: [2, 10, 0.10, 2.50] };
   const fastCap = () => +(ls.get('claudeNavigator.apiCap') || 30);          // the most to spend in a month, in US dollars
   // The limit is for the Mac and the phone together: the phone reports what it has spent this month with its changes.
   const phoneSpend = () => { try { const u = JSON.parse(ls.get('claudeNavigator.phoneUse') || '{}') || {}; return u.m === new Date().toISOString().slice(0, 7) ? +u.cost || 0 : 0; } catch (e) { return 0; } };
@@ -19421,7 +19423,7 @@ body { width: max-content !important; min-width: 0 !important; }
     if (!(opt && opt.raw)) { let me = ''; try { me = whoIAm(); } catch (e) { /* starting up */ } if (me) system = `${system || ''}\n\n${me}`; }
     let r = null; try { r = await window.navigatorApp.apiRun({ tier, system, messages, tools: tools || [], max, wait: opt && opt.wait, lastRound: !!(opt && opt.lastRound) }); } catch (e) { r = { error: String(e && e.message || e) }; }
     r = r || { error: 'no answer' };
-    if (r.in || r.out) fastUse(r.in, r.out, tier);
+    if (r.in || r.out || r.cached || r.wrote) fastUse(r.in, r.out, r.tier || tier, r.cached, r.wrote);
     if (r.status === 401) fastS.keyBad = true;
     return r;
   }
@@ -20046,7 +20048,8 @@ body { width: max-content !important; min-width: 0 !important; }
   window.addEventListener('focus', () => { if (connUi.status && connUi.status.on) connPoll(); });
   setTimeout(connPoll, 5000);
   const fastNow = () => { let u = {}; try { u = JSON.parse(ls.get('claudeNavigator.apiUse') || '{}') || {}; } catch (e) { u = {}; } const now = new Date(), m = now.toISOString().slice(0, 7), d = now.toISOString().slice(0, 10); if (u.m !== m) u = { m, n: 0, in: 0, out: 0 }; if (u.d !== d) { u.d = d; u.dn = 0; } return u; };
-  const fastUse = (i, o, tier) => { const u = fastNow(), pr = API_PRICE[tier] || API_PRICE.fast; if (u.cost == null) u.cost = (u.in * 0.10 + u.out * 0.50) / 1e6; u.n++; u.dn = (u.dn || 0) + 1; u.in += i || 0; u.out += o || 0; u.cost += ((i || 0) * pr[0] + (o || 0) * pr[1]) / 1e6; ls.set('claudeNavigator.apiUse', JSON.stringify(u)); };
+  // Cached and written tokens are input tokens too, so they count towards "in", but each at its own price.
+  const fastUse = (i, o, tier, cached, wrote) => { const u = fastNow(), pr = API_PRICE[tier] || API_PRICE.fast; if (u.cost == null) u.cost = (u.in * 0.10 + u.out * 0.50) / 1e6; u.n++; u.dn = (u.dn || 0) + 1; u.in += (i || 0) + (cached || 0) + (wrote || 0); u.out += o || 0; u.cost += ((i || 0) * pr[0] + (o || 0) * pr[1] + (cached || 0) * pr[2] + (wrote || 0) * pr[3]) / 1e6; ls.set('claudeNavigator.apiUse', JSON.stringify(u)); };
   const fastCost = u => (u.cost != null ? u.cost : (u.in * 0.10 + u.out * 0.50) / 1e6);       // US dollars, at each model's own price
   function fastDlg() {
     if (!isApp || !window.navigatorApp.apiStatus) return toast('This works in the desktop app.');
