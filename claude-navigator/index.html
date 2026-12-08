@@ -15829,6 +15829,18 @@ body { width: max-content !important; min-width: 0 !important; }
       }, 250);
     });
     el.addEventListener('focusout', () => setTimeout(() => { sug.hidden = true; }, 150));
+    // Outlook hands back the new attachment when a small file is added in one go, but not when a large one goes up
+    // in pieces: there the answer to the last piece carries no id. Without an id the file cannot be taken off the
+    // message again, so it is looked up by name, passing over any id another file on this message already holds.
+    const fileId = async fl => {
+      if (fl.id) return fl.id;
+      const now = await mailApi(C.acc, { path: `/me/messages/${C.id}/attachments?$select=id,name,size` });
+      if (!now.ok) return '';
+      const taken = new Set(C.files.map(z => z.id).filter(Boolean));
+      const hit = ((now.data && now.data.value) || []).find(z => z.name === fl.name && !taken.has(z.id));
+      if (hit) { fl.id = hit.id; if (!fl.size) fl.size = hit.size; }
+      return fl.id || '';
+    };
     const paintFiles = () => {
       const box = el.querySelector('.mc-files'); box.replaceChildren();
       for (const fl of C.files) {
@@ -15838,9 +15850,9 @@ body { width: max-content !important; min-width: 0 !important; }
           c.title = `${fl.name}\nDouble-click to open.`; c.style.cursor = 'default';
           c.addEventListener('dblclick', async e => {
             if (e.target.closest('.att-x')) return;
-            let id = fl.id;
-            if (!id) { const now = await mailApi(C.acc, { path: `/me/messages/${C.id}/attachments?$select=id,name,size` }); const hit = now.ok && ((now.data && now.data.value) || []).find(z => z.name === fl.name); if (hit) id = fl.id = hit.id; }
+            const id = await fileId(fl);
             if (!id) return toast(`Could not open “${fl.name}”: it is still being attached.`);
+            paintFiles();                                   // now its id is known, it can be taken off again too
             toast(`Opening “${fl.name}”…`);
             const [own, bx] = C.acc.split('>'); const r = isLocalId(C.id) ? await window.navigatorApp.outboxFileOpen(C.id, id) : offIs() ? await window.navigatorApp.offAttOpen(own, C.id, id, fl.name) : await window.navigatorApp.acctAttachment(own, C.id, id, fl.name, bx || '');
             if (!r || !r.ok) return toast(`Could not open “${fl.name}”: ${(r && r.error) || 'try again'}`);
@@ -15859,7 +15871,7 @@ body { width: max-content !important; min-width: 0 !important; }
       for (const file of files) {
         if (!file || !file.name) continue;
         if (file.size > 25e6) { toast(`“${file.name}” is over 25 MB, which is more than most mail systems accept. Share a link to it instead.`); continue; }
-        const rec = { name: file.name }; C.files.push(rec); paintFiles();
+        const rec = { name: file.name, size: file.size }; C.files.push(rec); paintFiles();
         let up;
         if (file.size <= 3e6 || isLocalId(C.id)) {          // (a message in the Outbox keeps the whole file on this Mac; it goes up in pieces when the email does)
           const b64 = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(String(rd.result).split(',')[1]); rd.readAsDataURL(file); });
@@ -15875,6 +15887,7 @@ body { width: max-content !important; min-width: 0 !important; }
         }
         if (up && up.ok) { rec.sent = true; if (up.data && up.data.id) rec.id = up.data.id; } else { C.files = C.files.filter(x => x !== rec); toast(`Could not attach “${file.name}”: ${(up && up.error) || 'try again'}`); }
         paintFiles();
+        if (up && up.ok && !rec.id) { await fileId(rec); paintFiles(); }          // a large file: ask Outlook which one it is
       }
     };
     fileIn.addEventListener('change', async () => { const fs0 = [...fileIn.files]; fileIn.value = ''; await attach(fs0); });
