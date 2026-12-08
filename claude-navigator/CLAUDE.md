@@ -1,0 +1,98 @@
+# Claude Navigator (Mac app)
+
+An Electron app: Kevin's own folder tree for Claude chats, projects and artifacts, with claude.ai open alongside in a webview. It also holds Chief of Staff on the Mac: mail, calendar, Granola, Monday, and the MCP connector that the phone app and claude.ai talk to.
+
+Read the root `CLAUDE.md` first. It carries the rules that matter most: never send an email, where secrets go, releases only on "publish", never use em dashes.
+
+## The files
+
+| File | Lines | What it holds |
+|---|---|---|
+| `index.html` | ~23,400 | The entire UI. One inline `<script>`, vanilla JS, one big IIFE. No framework, no build step. |
+| `main.js` | ~2,600 | Electron main process. Windows, IPC, the Anthropic API calls, the webview plumbing. |
+| `preload.js` | ~180 | The bridge. Everything the renderer can reach is listed here. |
+| `accounts.js` | ~350 | Microsoft sign-in and token refresh. `graphBg` is the background-safe Graph call. |
+| `mailindex.js` | ~220 | Builds the local mail index from Microsoft Graph, folder by folder. |
+| `mailindex-worker.js` | ~225 | The MiniSearch index itself, in a `utilityProcess`. Scoring and ranking live here. |
+| `offline.js` | ~260 | The offline layer. |
+| `fsync.js` | ~370 | File sync. |
+| `granola.js`, `monday.js`, `look.js`, `maillog.js` | small | One concern each. |
+| `connector/index.ts` | ~780 | The MCP server, deployed as a Supabase Edge Function. |
+| `helper/NavDraft.swift` | | The native helper. Built by `helper/build.sh`. |
+
+Only one runtime dependency: `electron-updater`. `vendor/` holds MiniSearch and the Lucide icon set, both vendored with their licences.
+
+## Editing index.html
+
+23,000 lines in one file, so never rewrite it and never let an edit land on the wrong copy of a line. The idiom is a Python heredoc with a helper that asserts exactly one match, and every write happens at the end, so a failed assertion writes nothing at all:
+
+```bash
+python3 - <<'PY'
+import io
+p = 'claude-navigator/index.html'
+s = io.open(p, encoding='utf-8').read()
+
+def rep(a, b):
+    global s
+    assert s.count(a) == 1, (s.count(a), a[:70])
+    s = s.replace(a, b)
+
+rep('old exact text', 'new exact text')
+
+io.open(p, 'w', encoding='utf-8').write(s)
+PY
+```
+
+Then check it still parses. Node cannot read HTML, so the script blocks have to come out to a **real file** first. Process substitution (`node --check <(...)`) fails with ENOENT:
+
+```bash
+python3 -c "
+import io, re
+s = io.open('claude-navigator/index.html', encoding='utf-8').read()
+b = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', s, re.S)
+io.open('/tmp/mac.js','w',encoding='utf-8').write('\n;\n'.join(b))
+" && node --check /tmp/mac.js
+```
+
+The `PostToolUse` hook in `.claude/settings.json` runs exactly this after every edit to `index.html` and blocks on a syntax error, so a broken edit cannot be left behind quietly. It does not catch logic errors. Nothing here has a test suite, so prove behaviour by driving the real code: the mail scoring work was verified by stubbing `process.parentPort` and running `mailindex-worker.js` against thousands of synthetic documents.
+
+## Gotchas that have cost real time
+
+- **`webContents.insertCSS` inserts at USER origin.** Every declaration needs `!important` or the page's own stylesheet wins.
+- **A renderer can only reach webviews in its own window.** Anything cross-window goes through `main.js`.
+- **Microsoft Graph `messages/delta` returns oldest first.** For newest-first you need `$orderby=receivedDateTime desc`, which is why the mail index does two passes: a shallow skim of every folder, then a deep read of each.
+- **Large Graph attachments come back without an id.** A small attachment (`POST /attachments`, under 3 MB) returns its id; `createUploadSession` chunks do not, so the id has to be looked up afterwards by name and size.
+- **The MCP connector speaks two protocol eras.** `MODERN = ["2026-07-28"]` has no initialize handshake and uses `server/discover`; `LEGACY` covers `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`. It also does elicitation and MCP-UI (`ui/initialize`, protocol `2026-01-26`). Changing one era's path means checking the other.
+- **Build:** hardened runtime, **not** App Sandbox, with `com.apple.security.automation.apple-events` entitled. Entitlements are in `build/entitlements.mac.plist`.
+
+## The Anthropic API
+
+In `main.js`:
+
+- `API_MODEL = 'claude-haiku-5-5'` (line ~2322)
+- `API_TIERS` (line ~2436): `fast` is Haiku with a 1,000-token cap, `smart` is `claude-sonnet-5-5` with 4,000
+- header `anthropic-version: '2026-10-21'`
+- `fast` sends `thinking: { type: 'disabled' }` and `output_config: { effort: 'low' }`
+
+There is no prompt caching anywhere (`cache_control` appears nowhere) and no streaming.
+
+## Publishing
+
+Only when Kevin says **publish**. See `.claude/skills/publish/SKILL.md`, or in short:
+
+1. Bump `version` in `package.json` (line 4) and the two `version` lines in `package-lock.json` (lines 3 and 9). All three must match.
+2. Commit and push to `claude/custom-ui-folder-nav-1vuehx`.
+3. The push to `claude-navigator/package.json` triggers `.github/workflows/claude-navigator-release.yml`, which builds, signs and notarises on `macos-latest` and publishes to the separate public repo `dupreez1979-sketch/claude-navigator-releases`.
+4. Watch the run with `gh api`. It usually takes 6 to 10 minutes.
+
+`claude-navigator-releases` is outside this session's GitHub scope, so the published asset cannot be read back from here. A workflow run that finishes with no failed steps is the available evidence.
+
+`RELEASING.md` is the user-facing version of all this, written for Kevin, including the one-time Apple and GitHub setup.
+
+## If a release run fails with no steps
+
+It happened once: a run sat for exactly 15 minutes, logged no runner name and ran zero steps. That is GitHub failing to allocate a macOS runner, not a problem with the code. A healthy run names its runner and its labels. Re-run it rather than changing anything:
+
+```bash
+gh api -X POST repos/dupreez1979-sketch/General-Internal/actions/runs/<run-id>/rerun
+```
