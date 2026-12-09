@@ -20,7 +20,7 @@ const cut = (from, to) => {
 };
 
 // the real code, exactly as the app runs it
-const keySrc = cut('  function mailCidKey(id) {', '\n  // A message\'s attachments');
+const keySrc = cut('  const DECO_NAME =', '\n  // A message\'s attachments');
 const loadSrc = cut('  async function mailLoadAttachments(', '\n  // A file on an email, as a small tile');
 
 const build = new Function('api', 'state', `
@@ -33,7 +33,7 @@ const build = new Function('api', 'state', `
 `);
 
 // One message, served the way Graph serves it: a list, then one fetch per attachment.
-async function render(list, html, hasAttachments) {
+async function render(list, html, hasAttachments, contentType) {
   const asked = [];
   const api = path => {
     asked.push(path);
@@ -43,10 +43,10 @@ async function render(list, html, hasAttachments) {
     return a && a.contentBytes ? { ok: true, data: { contentId: a.contentId, contentBytes: a.contentBytes } } : { ok: false };
   };
   const m = { id: 'MSG', hasAttachments: hasAttachments };
-  const d = { body: { contentType: 'html', content: html } };
+  const d = { body: { contentType: contentType || 'html', content: html } };
   const state = { msg: m };
   await build(api, state)('acct', m, d);
-  return { body: d.body.content, files: d.files || [], asked: asked, painted: state.painted };
+  return { body: d.body.content, files: d.files || [], deco: d.deco || [], asked: asked, painted: state.painted };
 }
 
 const LOGO = 'iVBORw0KGgo=';
@@ -151,6 +151,54 @@ const ok = (name, cond, got) => {
     const oldInline = list.filter(a => a.isInline && /^image\//i.test(a.contentType || '') && a.size < 3e6);
     ok('the old isInline gate would have dropped this logo', oldInline.length === 0);
   }
+
+  // ---- Signature pictures are set aside, not listed as files, and never thrown away ----
+  // The everyday mess: someone's signature logo arrives attached and unreferenced.
+  {
+    const r = await render([pic({ id: 'A1', name: 'image001.png', isInline: false, contentId: null })], '<p>Thanks</p><p>Jane</p>', true);
+    ok('a stray image001.png is not listed as a file', r.files.length === 0, r.files);
+    ok('but it is kept, out of the way', r.deco.length === 1 && r.deco[0].name === 'image001.png', r.deco);
+  }
+  {
+    const r = await render([pic({ id: 'A1', name: 'logo.png', isInline: true, contentId: 'x@y' })], '<p>Thanks</p>', true);
+    ok('an inline logo the body never asks for is set aside too', r.files.length === 0 && r.deco.length === 1, { f: r.files, d: r.deco });
+  }
+  {
+    const list = [
+      pic({ id: 'A1', name: 'image001.png', isInline: false, contentId: null }),
+      pic({ id: 'A2', name: 'image002.png', isInline: false, contentId: null }),
+      { id: 'A3', name: 'Contract.pdf', contentType: 'application/pdf', size: 90000, isInline: false, contentId: null },
+    ];
+    const r = await render(list, '<p>See attached</p>', true);
+    ok('the real file still stands on its own', r.files.length === 1 && r.files[0].name === 'Contract.pdf', r.files);
+    ok('and both signature pictures are set aside', r.deco.length === 2, r.deco);
+  }
+  // Now the ones it must NOT hide.
+  {
+    const r = await render([{ id: 'A1', name: 'Rehearsal.jpg', contentType: 'image/jpeg', size: 2.4e6, isInline: false, contentId: null }], '<p>Photo from last night</p>', true);
+    ok('a real photo is a file, not signature debris', r.files.length === 1 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  {
+    const r = await render([pic({ id: 'A1', name: 'Headshot.png', isInline: false, contentId: null, size: 40000 })], '<p>My headshot</p>', true);
+    ok('a small picture with a real name stays a file', r.files.length === 1 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  {
+    const r = await render([pic({ id: 'A1', name: 'image001.png', isInline: false, contentId: null })], 'Thanks, Jane', true, 'text');
+    ok('in a plain-text message every picture is a real file', r.files.length === 1 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  {
+    const r = await render([pic({ id: 'A1', isInline: false, contentId: 'logo@01DC' })], body('logo@01DC'), true);
+    ok('a logo placed in the body is in neither list', r.files.length === 0 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  {
+    const r = await render([{ id: 'A1', name: 'image001.pdf', contentType: 'application/pdf', size: 20000, isInline: false, contentId: null }], '<p>Hi</p>', true);
+    ok('something that is not a picture is never set aside', r.files.length === 1 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  {
+    const r = await render([pic({ id: 'A1', name: 'image001.png', isInline: false, contentId: null, size: 900000 })], '<p>Hi</p>', true);
+    ok('a large picture is a file whatever it is called', r.files.length === 1 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  ok('the fold-away is only ever a fold-away', /d\.decoShow = true; mailRenderMain\(\)/.test(src) && !/d\.deco\s*=\s*\[\]/.test(src.split('d.deco = rich')[1] || ''));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

@@ -1069,6 +1069,8 @@
   #sidePanel .mail-acts .tb { padding: 0 var(--sp-1); }
   .mail-files, .mc-files { display: flex; flex-wrap: wrap; gap: var(--sp-1h); }
   .mail-files { margin-top: var(--sp-1h); }
+  .mail-deco { border: 1px dashed var(--border-line); background: none; color: var(--muted); font-size: var(--fs-caption); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-control); cursor: pointer; align-self: center; }
+  .mail-deco:hover { background: var(--hover); color: var(--text); }
   .mail-att { background: var(--field); border: 0; border-radius: var(--r-control); padding: var(--sp-1) var(--sp-2h) var(--sp-1) var(--sp-1h); font: inherit; font-size: var(--fs-caption); color: var(--text); display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 240px; min-width: 0; text-align: left; }
   .mail-att .att-ic { flex: none; width: 27px; height: 32px; border-radius: 4px 9px 4px 4px; background: var(--c, #7a8088); color: #fff; font: 700 8.5px/1 -apple-system, Helvetica, Arial, sans-serif; letter-spacing: .2px; display: grid; place-items: center; }
   .mail-att .att-tx { min-width: 0; display: grid; }
@@ -15115,9 +15117,21 @@ body { width: max-content !important; min-width: 0 !important; }
       hd.querySelector('.dt').textContent = new Date(m.receivedDateTime).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
       { const to = hd.querySelector('.to'); to.replaceChildren();
         if (d && !d.error) [['To', d.toRecipients], ['Cc', d.ccRecipients]].filter(x => x[1] && x[1].length).forEach(([l, v], i) => { to.append(`${i ? '  \u00b7  ' : ''}${l}: `); v.forEach((p, j) => { if (j) to.append(', '); to.appendChild(p.emailAddress ? person(p.emailAddress, mailWho(p)) : document.createTextNode(mailWho(p))); }); }); }
-      if (d && d.files && d.files.length) {
+      if (d && ((d.files && d.files.length) || (d.deco && d.deco.length))) {
         const fl = document.createElement('div'); fl.className = 'mail-files';
-        for (const a of d.files) { const c = mailFileTile('button', a.name, mailSize(a.size)); c.title = `${a.name}\nClick to open. Right-click for more.`; c.addEventListener('click', e => { if (e.detail > 1) return; mailOpenAttachment(a); }); c.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); mailFileMenu(a, d.files, e.clientX, e.clientY); }); fl.appendChild(c); }
+        const tile = (a, list) => { const c = mailFileTile('button', a.name, mailSize(a.size)); c.title = `${a.name}\nClick to open. Right-click for more.`; c.addEventListener('click', e => { if (e.detail > 1) return; mailOpenAttachment(a); }); c.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); mailFileMenu(a, list, e.clientX, e.clientY); }); fl.appendChild(c); };
+        for (const a of (d.files || [])) tile(a, d.files);
+        // The sender's signature pictures: folded away, one press from showing, never thrown out.
+        if (d.deco && d.deco.length) {
+          if (d.decoShow) for (const a of d.deco) tile(a, d.deco);
+          else {
+            const b = document.createElement('button'); b.className = 'mail-deco'; b.type = 'button';
+            b.textContent = `${d.deco.length} picture${d.deco.length === 1 ? '' : 's'} from the signature`;
+            b.title = 'Small pictures the sender\u2019s signature brought with it, not files sent to you. Click to show them.';
+            b.addEventListener('click', () => { d.decoShow = true; mailRenderMain(); });
+            fl.appendChild(b);
+          }
+        }
         hd.appendChild(fl);
       }
       if (d && d.invite) {
@@ -15174,6 +15188,13 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   // ----- Mail: attachments, actions, folders, search, and writing -----
   const mailEsc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Outlook and the rest name a signature's pictures like this, and attach them whether or not the body asks.
+  const DECO_NAME = /^(image|img|logo|signature|sig|icon|banner|outlook-emoji|emoji)[-_ ]?\d*\.(png|jpe?g|gif|bmp|webp)$/i;
+  // A small picture the sender's client attached as part of how the message looks, which the body never asked for:
+  // a signature logo, a social icon, a divider. It is not a file sent to you, so it does not belong with the files.
+  const mailIsDeco = a => /^image\//i.test(a.contentType || '')
+    && (a.size || 0) < 2e5
+    && (a.isInline || a.contentId || DECO_NAME.test(a.name || ''));
   // A cid: name as written in the body, tidied into the key the attachment list is matched on.
   function mailCidKey(id) {
     let k = String(id || '');
@@ -15206,7 +15227,11 @@ body { width: max-content !important; min-width: 0 !important; }
     body = body.replace(/cid:([^"'\s>)]+)/gi, (all0, id) => { const hit = cids[mailCidKey(id)]; if (!hit) return all0; hit.a.shown = true; return hit.url; });
     d.body = Object.assign({}, d.body, { content: body });
     // Files: everything not shown inside the message. A picture placed in the body is not a file.
-    d.files = all.filter(a => !a.shown);
+    // Of what is left, the sender's signature pictures are set aside rather than listed: they are nobody's attachment.
+    // Only ever in an HTML message. In a plain-text one there is no signature markup, so every picture is a real file.
+    const rest = all.filter(a => !a.shown), rich = /html/i.test((d.body && d.body.contentType) || '');
+    d.files = rich ? rest.filter(a => !mailIsDeco(a)) : rest;
+    d.deco = rich ? rest.filter(a => mailIsDeco(a)) : [];
     mailRenderMain();
   }
   // A file on an email, as a small tile: what kind it is (by colour and label), its name and its size.
