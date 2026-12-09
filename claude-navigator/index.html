@@ -1142,6 +1142,7 @@
   dialog.sigman .sm-row { display: flex; gap: var(--sp-2); } dialog.sigman .sm-logo { display: grid; gap: var(--sp-1); font-size: var(--fs-body); margin-top: var(--sp-3); } dialog.sigman .dlg-actions { flex-wrap: wrap; } dialog.sigman .dlg-actions .btn, dialog.sigman .dlg-actions .btn-primary { white-space: nowrap; flex: none; }
   dialog > .sig-bar { position: sticky; left: auto; bottom: var(--sp-3); transform: none; max-width: none; margin: var(--sp-3); flex-wrap: wrap; z-index: 2; } dialog > .sig-bar > b { flex: 1; } dialog > .sig-bar .t { flex: 1 0 100%; order: 5; }
   .sig-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 22px; z-index: 76; display: flex; align-items: center; gap: var(--sp-3); background: var(--win); border: 1px solid var(--line); border-radius: var(--r-sheet); box-shadow: var(--e-sheet); padding: var(--sp-2h) var(--sp-3h); max-width: min(820px, 92vw); font-size: var(--fs-body); } .sig-bar .t { color: var(--muted); flex: 1; min-width: 0; } .sig-bar .t i { font-style: normal; font-weight: var(--fw-bold); color: var(--text); } .sig-bar .btn { white-space: nowrap; flex: none; }
+  dialog.sigsrc .sig-src { width: 100%; min-height: 240px; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--fs-caption); line-height: 1.5; padding: var(--sp-2h); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--win); color: var(--text); resize: vertical; }
   dialog.mail-sigdlg .sig-ed { min-height: 140px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-control); padding: var(--sp-2h) var(--sp-3); font-size: var(--fs-body); outline: none; background: #fff; color: #1d1d1f; }
   .mail-acc.shared b { font-weight: var(--fw-bold); }
   .mail-f.all { margin-bottom: var(--sp-1); }
@@ -15618,6 +15619,21 @@ body { width: max-content !important; min-width: 0 !important; }
     doc.querySelectorAll('*').forEach(el => { for (const at of [...el.attributes]) { const n = at.name.toLowerCase(), v = String(at.value || ''); if (n.startsWith('on') || n === 'srcdoc' || n === 'contenteditable' || ((n === 'href' || n === 'src') && !/^(https?:|mailto:|tel:|data:image\/|cid:|#)/i.test(v.trim()))) el.removeAttribute(at.name); } });
     return (doc.body ? doc.body.innerHTML : '').trim().slice(0, 300000);
   }
+  // A signature somebody designed elsewhere arrives as markup. The editor above is a rich box, so markup pasted
+  // into it lands as the words of the markup. This takes the markup itself. Everything goes through sigClean.
+  function sigPasteHtml(start) {
+    return new Promise(res => {
+      const d = mailDlg('sigsrc', '<h2>Paste the HTML</h2><p class="hint">The HTML of a signature, as it came from Claude, a designer or another mail app. Anything that runs is taken out.</p><textarea class="sig-src" spellcheck="false" placeholder="&lt;table&gt;…&lt;/table&gt;"></textarea><div class="dlg-actions"><span class="dlg-spacer"></span><button class="btn" data-x="no">Cancel</button><button class="btn-primary" data-x="yes">Use This</button></div>');
+      const ta = d.querySelector('textarea'); ta.value = String(start || '');
+      let done = false;
+      const end = v => { if (done) return; done = true; res(v); d.close(); };
+      d.addEventListener('click', e => { const x = e.target.dataset && e.target.dataset.x;
+        if (x === 'no') return end(null);
+        if (x === 'yes') { const clean = sigClean(ta.value); if (!clean) return toast('That did not look like a signature.'); return end(clean); } });
+      d.addEventListener('close', () => { if (!done) { done = true; res(null); } });
+      setTimeout(() => { ta.focus(); ta.select(); }, 0);
+    });
+  }
   const sigLooksLikeDesign = t => { const x = String(t || ''); return x.length > 120 && x.length < 400000 && /<(table|div|td|p|span|img|a)\b/i.test(x) && /<\/(table|div|td|p|span|a)>/i.test(x); };
   let sigDesign = null;          // a design being made in Claude right now: { acc, pid, was, bar, timer }
   function sigDesignStop() { if (!sigDesign) return; clearInterval(sigDesign.timer); if (sigDesign.bar) sigDesign.bar.remove(); sigDesign = null; }
@@ -15662,7 +15678,7 @@ body { width: max-content !important; min-width: 0 !important; }
   function mailEditSignature(a, pid = state.profileId, add) {
     const p = pid ? nodeOf(pid) : null, list = sigListOf(a.id, pid);
     if (add) { list.push({ id: uid(), name: add.name || 'New signature', html: add.html || '', usual: !list.length }); sigSync(a.id, pid); }
-    const d = mailDlg('sigman', '<h2></h2><p class="hint"></p><div class="sm"><div class="sm-l"></div><div class="sm-r"><input class="sm-name" maxlength="60" placeholder="A name for this signature"><div class="sig-ed" contenteditable="true"></div><div class="sm-row"><button class="btn" data-x="usual"></button><button class="btn" data-x="del">Delete</button></div></div></div><label class="sm-logo">Logo web address (optional)<input type="url" placeholder="Leave empty: a designed signature carries the logo inside each email" spellcheck="false"></label><div class="dlg-actions"><button class="btn" data-x="new">New Signature</button><button class="btn" data-x="design" title="Opens Claude on screen with this profile’s design system and a brief. When you copy the design there, it comes back here by itself."></button><span class="dlg-spacer"></span><button class="btn-primary" data-x="ok">Done</button></div>');
+    const d = mailDlg('sigman', '<h2></h2><p class="hint"></p><div class="sm"><div class="sm-l"></div><div class="sm-r"><input class="sm-name" maxlength="60" placeholder="A name for this signature"><div class="sig-ed" contenteditable="true"></div><div class="sm-row"><button class="btn" data-x="usual"></button><button class="btn" data-x="del">Delete</button></div></div></div><label class="sm-logo">Logo web address (optional)<input type="url" placeholder="Leave empty: a designed signature carries the logo inside each email" spellcheck="false"></label><div class="dlg-actions"><button class="btn" data-x="new">New Signature</button><button class="btn" data-x="design" title="Opens Claude on screen with this profile’s design system and a brief. When you copy the design there, it comes back here by itself."></button><button class="btn" data-x="html" title="Paste the HTML of a signature made somewhere else, or read and change the HTML of this one.">Paste HTML…</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="ok">Done</button></div>');
     d.querySelector('h2').textContent = `Signatures for ${a.email}`;
     d.querySelector('.hint').textContent = p ? `Used when you write from this account in ${p.name}. The usual one goes in by itself; choose another from the ⋯ menu while writing.` : 'Used when you write from this account in any profile that has no signatures of its own.';
     d.querySelector('[data-x="design"]').textContent = p && p.designSystem ? `Design in Claude (${p.designSystem.name})…` : 'Design in Claude…';
@@ -15683,6 +15699,13 @@ body { width: max-content !important; min-width: 0 !important; }
       if (x === 'new') { keep(); cur = { id: uid(), name: 'New signature', html: '', usual: !list.length }; list.push(cur); paint(); nm.focus(); nm.select(); return; }
       if (x === 'usual' && cur) { keep(); list.forEach(z => { z.usual = z === cur; }); sigSync(a.id, pid); paint(); return toast('That is now the usual signature'); }
       if (x === 'del' && cur) { if (!(await askOk(`Delete the signature “${cur.name}”?`))) return; const was = cur.usual; list.splice(list.indexOf(cur), 1); if (was && list[0]) list[0].usual = true; cur = list.find(z => z.usual) || list[0] || null; sigSync(a.id, pid); paint(); return; }
+      if (x === 'html') {
+        keep();
+        if (!cur) { cur = { id: uid(), name: 'New signature', html: '', usual: !list.length }; list.push(cur); }
+        const got = await sigPasteHtml(cur.html);
+        if (got === null) return;
+        cur.html = got; sigSync(a.id, pid); paint(); return toast('Signature taken from the HTML');
+      }
       if (x === 'design') { keep(); sigSync(a.id, pid); const base = cur ? cur.html : mailSigOf(a.id, pid); d.close(); return sigDesignStart(a, pid, base); }
       if (x === 'ok') { keep(); sigSync(a.id, pid); toast('Signatures saved'); d.close(); }
     });
