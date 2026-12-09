@@ -848,6 +848,10 @@
   .mailnav .mail-acc .em { font-size: var(--fs-caption); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mailnav .mail-acc i { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--danger); color: #fff; font: 700 11px/16px -apple-system, sans-serif; font-style: normal; text-align: center; }
   .mailnav .mail-acc.warn .em { color: var(--caution-ink); font-weight: var(--fw-bold); }
+  /* Everything about an account lives behind this: profiles, signature, rules, replies, repair, removing it. */
+  .mailnav .mail-acc .more { flex: none; width: 22px; height: 22px; border: 0; background: none; border-radius: var(--r-xs); color: var(--muted); font: 600 13px/1 -apple-system, sans-serif; cursor: pointer; opacity: 0; }
+  .mailnav .mail-acc:hover .more, .mailnav .mail-acc .more:focus-visible { opacity: 1; }
+  .mailnav .mail-acc .more:hover { background: var(--hover-strong, var(--hover)); color: var(--text); }
   .mailnav .mail-f { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-control); font-size: var(--fs-body); cursor: default; color: var(--text); }
   .mailnav .mail-f:hover { background: var(--hover); }
   .mailnav .mail-f.on { background: var(--sel); }
@@ -12496,7 +12500,7 @@ body { width: max-content !important; min-width: 0 !important; }
       if (!mailOn() || (!mailUi.msg && mailMulti.size < 2) || mailUi.compose || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '') || (document.activeElement && document.activeElement.isContentEditable)) return;
       const m = mailUi.msg, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase(), multi = mailMulti.size > 1;
       let run = null;
-      if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) run = () => (multi ? mailBulk('delete') : mailAct(m, 'delete'));
+      if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) { const good = e.shiftKey || mailInTrash(); run = () => (good ? mailPurgeGo(m, multi) : multi ? mailBulk('delete') : mailAct(m, 'delete')); }
       else if (mod && !e.shiftKey && key === 'e') run = () => (multi ? mailBulk('archive') : mailAct(m, 'archive'));
       else if (mod && e.shiftKey && key === 'u') run = () => (multi ? mailBulk('read', false) : mailAct(m, 'read', false));
       else if (!m) return;          // (the rest are for one open email)
@@ -14509,11 +14513,12 @@ body { width: max-content !important; min-width: 0 !important; }
     for (const a of vis) {
       const shut = !!mailState.shut[a.id];
       const h = document.createElement('div'); h.className = 'mail-acc' + (a.needsSignIn ? ' warn' : '') + (a.shared ? ' shared' : '');
-      h.innerHTML = `<span class="tw${shut ? '' : ' open'}">${MAIL_TW}</span><div><b></b><span class="em"></span></div>${a.needsSignIn ? '<i title="Sign in again">!</i>' : ''}`;
+      h.innerHTML = `<span class="tw${shut ? '' : ' open'}">${MAIL_TW}</span><div><b></b><span class="em"></span></div><button class="more" type="button" aria-label="What you can do with this account">\u22ef</button>${a.needsSignIn ? '<i title="Sign in again">!</i>' : ''}`;
       h.querySelector('b').textContent = a.name || a.email;
       h.querySelector('.em').textContent = a.needsSignIn ? 'Click to sign in again' : a.shared ? `Shared · ${a.email}` : a.email;
-      h.title = `${a.name}${a.name ? ' · ' : ''}${a.email}\nClick to hide or show its folders. Right-click: ${a.shared ? 'signature, remove' : 'profiles, signature, rules, automatic replies, shared mailboxes, sign in again, remove'}.`;
+      h.title = `${a.name}${a.name ? ' · ' : ''}${a.email}\nClick to hide or show its folders. The \u22ef button, or right-click: ${a.shared ? 'signature, remove' : 'profiles, signature, rules, automatic replies, shared mailboxes, sign in again, remove'}.`;
       h.addEventListener('contextmenu', e => { e.preventDefault(); mailAccountMenu(a, e.clientX, e.clientY); });
+      { const mb = h.querySelector('.more'); mb.title = 'What you can do with this account'; mb.addEventListener('click', e => { e.stopPropagation(); const r0 = e.currentTarget.getBoundingClientRect(); mailAccountMenu(a, r0.left, r0.bottom + 4); }); }
       h.addEventListener('click', () => { if (a.needsSignIn) return mailAddAccount(null, a.more); mailState.shut[a.id] = !shut; mailSave(); mailSideRender(); });
       sd.appendChild(h);
       if (!a.shared && mailUi.oof && mailUi.oof[a.id]) {
@@ -14747,7 +14752,8 @@ body { width: max-content !important; min-width: 0 !important; }
       // The window's own toolbar: the three you use most carry their names, Move and Flag are icons, and the rest are under More
       // (they are also on the right-click menu and their keys).
       // (Delete is always the first button, then Archive, then Reply: the same order wherever an email or a meeting is open)
-      tool('del', 'Delete', 'Move to Deleted Items (Delete)', () => (many() ? mailBulk('delete') : mailAct(m, 'delete')), { off: noneB });
+      if (mailInTrash()) tool('del', 'Delete for Good', 'Delete for good: it leaves the mailbox and Outlook cannot get it back (Delete)', () => mailPurgeGo(m, many()), { off: noneB });
+      else tool('del', 'Delete', 'Move to Deleted Items (Delete)', () => (many() ? mailBulk('delete') : mailAct(m, 'delete')), { off: noneB });
       tool('archive', 'Archive', `Move to Archive (${K.mod}E)`, () => (many() ? mailBulk('archive') : mailAct(m, 'archive')), { off: noneB });
       tool('reply', 'Reply', `Reply to the sender (${K.mod}R)`, () => mailCompose('reply', m), { off: none });
       tool('move', 'Move', 'Move to another folder', e => { const r0 = e.currentTarget.getBoundingClientRect(); showMenu(r0.left, r0.bottom + 4, mailAllFolders((m && m._acc) || s.acc).filter(z => z.f.id !== s.folder).map(z => ({ label: ' '.repeat(z.depth) + z.f.displayName, run: () => (many() ? mailBulk('move', z.f) : mailAct(m, 'move', z.f)) }))); }, { off: noneB }).classList.add('ico');
@@ -14781,7 +14787,8 @@ body { width: max-content !important; min-width: 0 !important; }
       into.appendChild(mb);
       return;
     }
-    tool('del', 'Delete', 'Move to Deleted Items (Delete)', () => (many() ? mailBulk('delete') : mailAct(m, 'delete')), { off: noneB });
+    if (mailInTrash()) tool('del', 'Delete for Good', 'Delete for good: it leaves the mailbox and Outlook cannot get it back (Delete)', () => mailPurgeGo(m, many()), { off: noneB });
+    else tool('del', 'Delete', 'Move to Deleted Items (Delete)', () => (many() ? mailBulk('delete') : mailAct(m, 'delete')), { off: noneB });
     tool('archive', 'Archive', `Move to Archive (${K.mod}E)`, () => (many() ? mailBulk('archive') : mailAct(m, 'archive')), { off: noneB });
     tool('reply', 'Reply', `Reply to the sender (${K.mod}R)`, () => mailCompose('reply', m), { off: none });
     tool('replyAll', 'Reply All', `Reply to everyone (${K.mod}${K.shift}R)`, () => mailCompose('replyAll', m), { off: none });
@@ -15277,7 +15284,7 @@ body { width: max-content !important; min-width: 0 !important; }
   const mailRefreshFolders = () => { const a = mailAccOf(); if (a) mailLoadFolders(a).then(mailSideRender); setTimeout(mailPoll, 1200); };
   // Take a message out of the list at once (the change is then made in Outlook); it comes back if that fails.
   async function mailAct(m, what, arg, quiet) {          // quiet: one of many (it has left the list already, and the count is reported once)
-    const s = mailState.sel, A = m._acc || s.acc, gk = `${A}|${m.id}`, leaves = ['answered', 'delete', 'archive', 'move'].includes(what);
+    const s = mailState.sel, A = m._acc || s.acc, gk = `${A}|${m.id}`, leaves = ['answered', 'delete', 'archive', 'move', 'purge'].includes(what);
     if (leaves) mailGone.set(gk, Infinity);
     const settle = r0 => { if (!leaves) return; if (r0 && r0.ok) mailGone.set(gk, Date.now() + 20000); else mailGone.delete(gk); };
     // When the chosen email goes, the one that takes its place in the list is chosen next (or the one above, at the end).
@@ -15296,6 +15303,8 @@ body { width: max-content !important; min-width: 0 !important; }
     // (An invitation you have answered goes the same way, quietly: Outlook has often moved it already, which is not an error.)
     if (what === 'answered') { drop(); try { await mailApi(A, { method: 'POST', path: `/me/messages/${m.id}/move`, body: { destinationId: 'deleteditems' } }); } catch (e) { /* already gone */ } mailGone.set(gk, Date.now() + 20000); return; }
     if (what === 'delete') { drop(); r = await mailApi(A, { method: 'POST', path: `/me/messages/${m.id}/move`, body: { destinationId: 'deleteditems' } }); if (r.ok && !quiet) toast('Moved to Deleted Items'); }
+    // Delete for good: the email leaves the mailbox. Graph puts it beyond Outlook's reach, so there is no undo here.
+    else if (what === 'purge') { drop(); r = await mailApi(A, { method: 'POST', path: `/me/messages/${m.id}/permanentDelete` }); if (r.ok && !quiet) toast('Deleted for good'); }
     else if (what === 'archive') { drop(); r = await mailApi(A, { method: 'POST', path: `/me/messages/${m.id}/move`, body: { destinationId: 'archive' } }); if (r.ok && !quiet) toast('Archived'); }
     else if (what === 'move') { drop(); r = await mailApi(A, { method: 'POST', path: `/me/messages/${m.id}/move`, body: { destinationId: arg.id } }); if (r.ok && !quiet) toast(`Moved to ${arg.displayName}`); }
     else if (what === 'read') { m.isRead = arg; mailRenderMain(); r = await mailApi(A, { method: 'PATCH', path: `/me/messages/${m.id}`, body: { isRead: arg } }); }
@@ -15308,6 +15317,26 @@ body { width: max-content !important; min-width: 0 !important; }
     mailRefreshFolders();
     return r;
   }
+  // Which well-known folder is open: 'deleteditems', 'junkemail', 'inbox' and so on, or '' for one of your own.
+  const mailFolderWk = () => {
+    const s = mailState.sel; if (!s) return '';
+    if (MAIL_ORDER.includes(s.folder)) return s.folder;          // All Inboxes names its folder outright
+    if (s.acc === '*') return '';
+    const z = mailAllFolders(s.acc).find(q => q.f.id === s.folder);
+    return (z && z.f.wk) || '';
+  };
+  // Deleted Items and Junk are where Delete has nowhere left to move to, so there Delete means for good.
+  const mailInTrash = () => ['deleteditems', 'junkemail'].includes(mailFolderWk());
+  // Asked every time, however it was started, and worded so the answer is not a surprise.
+  const mailPurgeAsk = n => askOk(n === 1
+    ? 'Delete this email for good? It leaves the mailbox, so it will not be in Deleted Items and Outlook cannot get it back. For a while afterwards only an administrator could.'
+    : `Delete ${n} emails for good? They leave the mailbox, so they will not be in Deleted Items and Outlook cannot get them back. For a while afterwards only an administrator could.`);
+  async function mailPurgeGo(m, many) {
+    const n = many ? mailMulti.size : 1;
+    if (!n && !m) return;
+    if (!(await mailPurgeAsk(n || 1))) return;
+    return many ? mailBulk('purge') : mailAct(m, 'purge');
+  }
   function mailAllFolders(accId) {
     const out = [];
     const walkF = (list, depth) => { for (const f of list || []) { out.push({ f, depth }); if (mailUi.kids[f.id]) walkF(mailUi.kids[f.id], depth + 1); } };
@@ -15318,7 +15347,7 @@ body { width: max-content !important; min-width: 0 !important; }
   const mailMulti = new Map();
   async function mailBulk(what, arg) {
     const list = [...mailMulti.values()]; mailMulti.clear(); mailUi.multiAnchor = null;
-    const leaves = ['delete', 'archive', 'move'].includes(what);
+    const leaves = ['delete', 'archive', 'move', 'purge'].includes(what);
     if (leaves) {          // all of them leave the list at once; the changes are then made in the background, three at a time
       const set = new Set(list), s0 = mailState.sel || {};
       for (const m of list) mailGone.set(`${m._acc || s0.acc}|${m.id}`, Infinity);
@@ -15327,7 +15356,7 @@ body { width: max-content !important; min-width: 0 !important; }
       if (mailUi.msg && set.has(mailUi.msg)) { mailUi.msg = mailUi.msgs[Math.min(Math.max(0, first), mailUi.msgs.length - 1)] || null; mailUi.msgBody = null; mailUi.msgOpen = false; }
     }
     mailRenderMain();
-    toast(`${list.length} email${list.length === 1 ? '' : 's'} ${what === 'delete' ? 'moved to Deleted Items' : what === 'archive' ? 'archived' : what === 'move' ? 'moved to ' + arg.displayName : arg ? 'marked as read' : 'marked as unread'}`);
+    toast(`${list.length} email${list.length === 1 ? '' : 's'} ${what === 'delete' ? 'moved to Deleted Items' : what === 'purge' ? 'deleted for good' : what === 'archive' ? 'archived' : what === 'move' ? 'moved to ' + arg.displayName : arg ? 'marked as read' : 'marked as unread'}`);
     let did = 0, at = 0;
     const worker = async () => { while (at < list.length) { const m = list[at++]; try { const r = await mailAct(m, what, arg, leaves); if (r !== false && !(r && r.ok === false)) did++; } catch (e) { /* carry on with the rest */ } } };
     await Promise.all(leaves ? [worker(), worker(), worker()] : [worker()]);
@@ -15338,6 +15367,7 @@ body { width: max-content !important; min-width: 0 !important; }
   const mailBulkItems = () => [
     { label: 'Archive', run: () => mailBulk('archive') },
     { label: 'Delete', run: () => mailBulk('delete') },
+    { label: 'Delete for Good…', run: () => mailPurgeGo(null, true) },
     { label: 'Move to', key: '\u25B8', run: () => { const any = [...mailMulti.values()][0], s = mailState.sel || {}; showMenu(lastMenuX, lastMenuY, mailAllFolders((any && any._acc) || s.acc).filter(z => z.f.id !== s.folder).map(z => ({ label: '\u00a0'.repeat(z.depth * 2) + z.f.displayName, run: () => mailBulk('move', z.f) }))); } },
     { label: 'Mark as Read', run: () => mailBulk('read', true) },
     { label: 'Mark as Unread', run: () => mailBulk('read', false) },
@@ -15359,6 +15389,7 @@ body { width: max-content !important; min-width: 0 !important; }
       { label: 'Archive', run: () => mailAct(m, 'archive') },
       { label: 'Move to', key: '▸', run: () => showMenu(lastMenuX, lastMenuY, mailAllFolders(m._acc || s.acc).filter(z => z.f.id !== s.folder).map(z => ({ label: ' '.repeat(z.depth) + z.f.displayName, run: () => mailAct(m, 'move', z.f) }))) },
       { label: 'Delete', run: () => mailAct(m, 'delete') },
+      { label: 'Delete for Good…', run: () => mailPurgeGo(m, false) },
       '-',
       { label: 'Hand Over…', key: '▸', run: () => mailSendTo(m, lastMenuX, lastMenuY) },
       !(m._acc || s.acc).includes('>') && m.from && m.from.emailAddress && '-',
@@ -15373,6 +15404,28 @@ body { width: max-content !important; min-width: 0 !important; }
     const j = how === 'top' ? 0 : how === 'bottom' ? cur.length - 1 : i + how; if (j < 0 || j >= cur.length || j === i) return;
     cur.splice(i, 1); cur.splice(j, 0, f.id);
     mailState.forder = mailState.forder || {}; mailState.forder[`${a.id}|${parentId || ''}`] = cur; mailSave(); mailSideRender();
+  }
+  async function mailEmptyFolder(a, f) {
+    const nm = f.displayName;
+    if (!(await askOk(`Delete for good everything in \u201c${nm}\u201d? The emails leave the mailbox, so they will not be in Deleted Items and Outlook cannot get them back. For a while afterwards only an administrator could.`))) return;
+    toast(`Emptying \u201c${nm}\u201d\u2026`);
+    let gone = 0, failed = 0, left = false;
+    for (let round = 0; round < 40; round++) {
+      const r = await mailApi(a.id, { path: `/me/mailFolders/${f.id}/messages?$top=50&$select=id` });
+      if (!r.ok) { toast(`Could not read \u201c${nm}\u201d: ${r.error || 'try again'}`); failed++; break; }
+      const ids = ((r.data && r.data.value) || []).map(x => x.id);
+      if (!ids.length) break;
+      let at = 0;
+      const worker = async () => { while (at < ids.length) { const id = ids[at++]; const x = await mailApi(a.id, { method: 'POST', path: `/me/messages/${id}/permanentDelete` }).catch(() => null); if (x && x.ok) gone++; else failed++; } };
+      await Promise.all([worker(), worker(), worker()]);
+      if (failed) break;
+      if (round === 39) left = true;          // a very full folder: say so rather than stop quietly
+    }
+    if (mailState.sel && mailState.sel.folder === f.id) { mailUi.msgs = []; mailUi.msg = null; mailUi.msgBody = null; mailUi.msgOpen = false; mailMulti.clear(); mailRenderMain(); }
+    toast(failed ? `${gone} deleted for good, then it stopped. Try \u201c${nm}\u201d again.`
+      : left ? `${gone} deleted for good. There are more in \u201c${nm}\u201d: run it again.`
+      : `\u201c${nm}\u201d is empty. ${gone} email${gone === 1 ? '' : 's'} deleted for good.`);
+    mailUi.kids = {}; delete mailUi.folders[a.id]; mailStart(true);
   }
   function mailFolderMenu(a, f, x, y, parentId) {
     const sys = !!f.wk;
@@ -15392,6 +15445,7 @@ body { width: max-content !important; min-width: 0 !important; }
       { label: 'New Folder at the Top Level…', run: () => ask('New Folder', '', async n => after(await mailApi(a.id, { method: 'POST', path: '/me/mailFolders', body: { displayName: n } }))) },
       '-',
       { label: 'Rename…', disabled: sys, run: () => ask('Rename Folder', f.displayName, async n => after(await mailApi(a.id, { method: 'PATCH', path: `/me/mailFolders/${f.id}`, body: { displayName: n } }))) },
+      ['deleteditems', 'junkemail'].includes(f.wk) ? { label: 'Empty This Folder…', run: () => mailEmptyFolder(a, f) } : null,
       { label: 'Delete Folder…', disabled: sys, run: async () => {
         if (!(await askOk(`Delete the folder “${f.displayName}” and everything in it? It goes to Deleted Items in Outlook.`))) return;
         if (mailState.sel && mailState.sel.folder === f.id) mailState.sel = null;
