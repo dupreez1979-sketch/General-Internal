@@ -15167,25 +15167,39 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   // ----- Mail: attachments, actions, folders, search, and writing -----
   const mailEsc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // A cid: name as written in the body, tidied into the key the attachment list is matched on.
+  function mailCidKey(id) {
+    let k = String(id || '');
+    try { k = decodeURIComponent(k); } catch (e) { /* leave it as it came */ }
+    return k.replace(/^<|>$/g, '');
+  }
   // A message's attachments: files to open, and the pictures placed inside it (cid: links become the pictures).
   async function mailLoadAttachments(accId, m, d) {
     const html = (d.body && d.body.content) || '';
     if (!m.hasAttachments && !/cid:/i.test(html)) return;
-    const r = await mailApi(accId, { path: `/me/messages/${m.id}/attachments?$select=id,name,contentType,size,isInline` });
+    const r = await mailApi(accId, { path: `/me/messages/${m.id}/attachments?$select=id,name,contentType,size,isInline,contentId` });
     if (!r.ok || mailUi.msg !== m) return;
     const all = r.data.value || [];
-    const inline = all.filter(a => a.isInline && /^image\//i.test(a.contentType || '') && a.size < 3e6).slice(0, 12);
+    // Which pictures does the message actually ask for? Outlook marks a signature logo isInline only some of
+    // the time, and a forward usually loses the flag, so the body's own cid: links are the reliable test.
+    const bare = v => String(v || '').replace(/^<|>$/g, '');
+    const wanted = new Set();
+    String(html).replace(/cid:([^"'\s>)]+)/gi, (all0, id) => { wanted.add(mailCidKey(id)); return all0; });
+    const asked = a => a.isInline || wanted.has(bare(a.contentId)) || wanted.has(bare(a.name));
+    const inline = all.filter(a => asked(a) && /^image\//i.test(a.contentType || '') && a.size < 3e6).slice(0, 12);
     const cids = {};
     await Promise.all(inline.map(async a => {
       const x = await mailApi(accId, { path: `/me/messages/${m.id}/attachments/${a.id}` });
-      if (x.ok && x.data && x.data.contentBytes) { cids[(x.data.contentId || a.name || '').replace(/^<|>$/g, '')] = `data:${a.contentType};base64,${x.data.contentBytes}`; a.shown = true; }
+      if (!x.ok || !x.data || !x.data.contentBytes) return;
+      const url = `data:${a.contentType};base64,${x.data.contentBytes}`;
+      for (const k of [x.data.contentId, a.contentId, a.name]) { const b = bare(k); if (b && !cids[b]) cids[b] = { url, a }; }
     }));
     if (mailUi.msg !== m) return;
-    let body = html, used = new Set();
-    body = body.replace(/cid:([^"'\s>)]+)/gi, (all0, id) => { const k = decodeURIComponent(id); if (cids[k]) { used.add(k); return cids[k]; } return all0; });
+    let body = html;
+    body = body.replace(/cid:([^"'\s>)]+)/gi, (all0, id) => { const hit = cids[mailCidKey(id)]; if (!hit) return all0; hit.a.shown = true; return hit.url; });
     d.body = Object.assign({}, d.body, { content: body });
-    // Files: everything not shown inside the message.
-    d.files = all.filter(a => !(a.isInline && a.shown));
+    // Files: everything not shown inside the message. A picture placed in the body is not a file.
+    d.files = all.filter(a => !a.shown);
     mailRenderMain();
   }
   // A file on an email, as a small tile: what kind it is (by colour and label), its name and its size.

@@ -56,7 +56,7 @@ io.open('/tmp/mac.js','w',encoding='utf-8').write('\n;\n'.join(b))
 
 The `PostToolUse` hook in `.claude/settings.json` runs exactly this after every edit to `index.html` and blocks on a syntax error, so a broken edit cannot be left behind quietly. It does not catch logic errors. Nothing here has a test runner, so prove behaviour by driving the real code: the mail scoring work was verified by stubbing `process.parentPort` and running `mailindex-worker.js` against thousands of synthetic documents.
 
-`node test/skin.js` checks the skin survives the trip from the window to Claude's page. Write tests this way, lifting the real code out of the file with a regex rather than retyping it, so the test cannot pass against a copy that no longer exists.
+`node test/skin.js` checks the skin survives the trip from the window to Claude's page. `node test/mailinline.js` checks the pictures in a signature land in the message body rather than in the file list. Write tests this way, lifting the real code out of the file with a regex rather than retyping it, so the test cannot pass against a copy that no longer exists.
 
 ## Prove it on the page, do not judge it by eye
 
@@ -72,6 +72,7 @@ Run that before changing a single declaration. Any webview styling has the same 
 
 - **`webContents.insertCSS` inserts at USER origin.** Every declaration needs `!important` or the page's own stylesheet wins.
 - **A renderer can only reach webviews in its own window.** Anything cross-window goes through `main.js`.
+- **Graph's `isInline` and `hasAttachments` both lie.** A forwarded signature logo usually arrives with `isInline` false while the body still asks for it by `cid:`, and a message whose only pictures are inline reports `hasAttachments` false. Decide what to place in the body from the `cid:` links in the body, never from the flags. That was a real bug: the logo came out as a broken-image box with the alt text showing, and sat at the top of the message as a 45 KB attachment.
 - **Microsoft Graph `messages/delta` returns oldest first.** For newest-first you need `$orderby=receivedDateTime desc`, which is why the mail index does two passes: a shallow skim of every folder, then a deep read of each.
 - **Large Graph attachments come back without an id.** A small attachment (`POST /attachments`, under 3 MB) returns its id; `createUploadSession` chunks do not, so the id has to be looked up afterwards by name and size.
 - **The MCP connector speaks two protocol eras.** `MODERN = ["2026-07-28"]` has no initialize handshake and uses `server/discover`; `LEGACY` covers `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`. It also does elicitation and MCP-UI (`ui/initialize`, protocol `2026-01-26`). Changing one era's path means checking the other.
