@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "permissions": {
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git fetch:*)",
+      "Bash(git add:*)",
+      "Bash(git stash list:*)",
+      "Bash(node --check:*)",
+      "Bash(npm ls:*)",
+      "Bash(ls:*)",
+      "Bash(wc:*)",
+      "Bash(file:*)",
+      "Bash(du:*)",
+      "Bash(sw_vers:*)",
+      "Edit(claude-navigator/**)",
+      "Edit(claude-navigator-phone/**)",
+      "Edit(board-storyboard/**)",
+      "Edit(.claude/**)"
+    ],
+    "deny": [
+      "mcp__ms365__outlook_send_mail",
+      "mcp__ms365__outlook_send_draft",
+      "mcp__ms365__outlook_forward_mail",
+      "mcp__ms365__outlook_set_vacation",
+      "mcp__Gmail__send_message",
+      "mcp__Gmail__reply",
+      "mcp__Gmail__forward",
+      "mcp__Resend__send-email",
+      "mcp__Resend__send-inbox-draft",
+      "mcp__Resend__send-new-inbox-email",
+      "mcp__Resend__reply-to-inbox-thread-email",
+      "mcp__Resend__forward-inbox-thread-email",
+      "mcp__Resend__send-batch-emails",
+      "mcp__Resend__send-broadcast"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-index.sh\"",
+            "timeout": 60,
+            "statusMessage": "Checking index.html parses"
+          }
+        ]
+      }
+    ]
+  }
+}

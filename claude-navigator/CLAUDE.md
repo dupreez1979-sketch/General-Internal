@@ -1,0 +1,123 @@
+# Claude Navigator (Mac app)
+
+An Electron app: Kevin's own folder tree for Claude chats, projects and artifacts, with claude.ai open alongside in a webview. It also holds Chief of Staff on the Mac: mail, calendar, Granola, Monday, and the MCP connector that the phone app and claude.ai talk to.
+
+Read the root `CLAUDE.md` first. It carries the rules that matter most: never send an email, where secrets go, releases only on "publish", never use em dashes.
+
+## The files
+
+| File | Lines | What it holds |
+|---|---|---|
+| `index.html` | ~23,400 | The entire UI. One inline `<script>`, vanilla JS, one big IIFE. No framework, no build step. |
+| `main.js` | ~2,600 | Electron main process. Windows, IPC, the Anthropic API calls, the webview plumbing. |
+| `preload.js` | ~180 | The bridge. Everything the renderer can reach is listed here. |
+| `accounts.js` | ~350 | Microsoft sign-in and token refresh. `graphBg` is the background-safe Graph call. |
+| `mailindex.js` | ~220 | Builds the local mail index from Microsoft Graph, folder by folder. |
+| `mailindex-worker.js` | ~225 | The MiniSearch index itself, in a `utilityProcess`. Scoring and ranking live here. |
+| `offline.js` | ~260 | The offline layer. |
+| `fsync.js` | ~370 | File sync. |
+| `granola.js`, `monday.js`, `look.js`, `maillog.js` | small | One concern each. |
+| `connector/index.ts` | ~780 | The MCP server, deployed as a Supabase Edge Function. |
+| `helper/NavDraft.swift` | | The native helper. Built by `helper/build.sh`. |
+
+Only one runtime dependency: `electron-updater`. `vendor/` holds MiniSearch and the Lucide icon set, both vendored with their licences.
+
+## Editing index.html
+
+23,000 lines in one file, so never rewrite it and never let an edit land on the wrong copy of a line. The idiom is a Python heredoc with a helper that asserts exactly one match, and every write happens at the end, so a failed assertion writes nothing at all:
+
+```bash
+python3 - <<'PY'
+import io
+p = 'claude-navigator/index.html'
+s = io.open(p, encoding='utf-8').read()
+
+def rep(a, b):
+    global s
+    assert s.count(a) == 1, (s.count(a), a[:70])
+    s = s.replace(a, b)
+
+rep('old exact text', 'new exact text')
+
+io.open(p, 'w', encoding='utf-8').write(s)
+PY
+```
+
+Then check it still parses. Node cannot read HTML, so the script blocks have to come out to a **real file** first. Process substitution (`node --check <(...)`) fails with ENOENT:
+
+```bash
+python3 -c "
+import io, re
+s = io.open('claude-navigator/index.html', encoding='utf-8').read()
+b = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', s, re.S)
+io.open('/tmp/mac.js','w',encoding='utf-8').write('\n;\n'.join(b))
+" && node --check /tmp/mac.js
+```
+
+The `PostToolUse` hook in `.claude/settings.json` runs exactly this after every edit to `index.html` and blocks on a syntax error, so a broken edit cannot be left behind quietly. It does not catch logic errors. Nothing here has a test runner, so prove behaviour by driving the real code: the mail scoring work was verified by stubbing `process.parentPort` and running `mailindex-worker.js` against thousands of synthetic documents.
+
+`node test/skin.js` checks the skin survives the trip from the window to Claude's page. `node test/mailinline.js` checks the pictures in a signature land in the message body rather than in the file list. `node test/maildelete.js` checks the two kinds of delete stay apart and that Claude is still locked out of the hard one. `node test/sigpaste.js` checks a signature pasted as HTML survives the cleaner and that nothing that runs gets through; it needs a browser, because `sigClean` leans on `DOMParser`, so it drives the real code in Chromium through Playwright rather than in Node. Write tests this way, lifting the real code out of the file with a regex rather than retyping it, so the test cannot pass against a copy that no longer exists.
+
+## Prove it on the page, do not judge it by eye
+
+The skin was dead for several releases while the CSS kept being rewritten, because nothing ever asked the page what had happened. The stylesheet now carries `--nav-skin-live: 1`, which nothing uses, and Settings has **Is The Skin Working**, which reports the whole chain: what the window sent, what main accepted, whether the stylesheet landed, and what the page is really painted with. Three answers, three different faults:
+
+- **no `.cds-root`** on the page: the selector is wrong, Claude renamed things.
+- **`.cds-root` but no sentinel**: the stylesheet never went in, or it lost the cascade.
+- **sentinel present, page still grey**: Claude no longer paints itself from those variables.
+
+Run that before changing a single declaration. Any webview styling has the same trap, so give it a sentinel too.
+
+## Gotchas that have cost real time
+
+- **`webContents.insertCSS` inserts at USER origin.** Every declaration needs `!important` or the page's own stylesheet wins.
+- **A renderer can only reach webviews in its own window.** Anything cross-window goes through `main.js`.
+- **A rich box cannot take markup.** The signature editor is a `contenteditable`, so HTML pasted into it arrives as the words of the HTML, and Kevin reasonably concluded the app could not take a signature made anywhere else. The only other way in was the clipboard watcher behind Design in Claude, which only fires on a design made in Claude right then. **Paste HTML** in the signature dialog takes the markup itself, through `sigClean`. Any editor that holds something people also author elsewhere needs a way in for the source.
+- **A right-click is not a feature anyone can find.** Everything about a mail account (profiles, signature, rules, automatic replies, shared mailboxes, sign in again, remove it) sat behind a right-click on the account header with nothing on screen to say so, and Kevin reasonably concluded the app could not remove an account. There is now a `⋯` button on the header row as well. Any menu that is the only way to reach something needs a visible button too.
+- **There are two deletes, and only Kevin gets the second.** Delete moves the email to Deleted Items with `/move`, and Outlook can get it back. Delete for Good calls `POST /me/messages/{id}/permanentDelete`: the email leaves the mailbox, is not in Deleted Items, and only an administrator could recover it, for a while. It is offered on the toolbar in Deleted Items and Junk, on both right-click menus, on Shift+Delete, and as **Empty This Folder** on those two folders. Every way in goes through `mailPurgeGo`, which asks first, so there is one place the question can be skipped by accident. `accounts.js` already blocks the AI path twice (`AI_NEVER` catches `/permanentDelete`, and a `DELETE` of a message is refused outright), which is the fail-safe for "never delete anything permanently": keep it that way.
+- **Graph has no empty-a-folder call.** `mailFolder/permanentDelete` deletes the folder itself, so emptying Deleted Items means listing its messages and purging each one. `mailEmptyFolder` does that 50 at a time, three at a time within each round, stops at the first failure and says what it managed.
+- **A signature's pictures are not attachments.** Most senders' logos and social icons arrive as real attachments, often unreferenced and named `image001.png`, so listing every attachment fills the file strip with other people's branding. `mailIsDeco` sets aside a small picture that the client attached for looks and the body never asked for, into `d.deco`, shown as one quiet "pictures from the signature" button. It is never dropped, only folded, and it never applies to a plain-text message, where there is no signature markup and every picture is a real file.
+- **`contentId` is not on the base attachment type.** `GET /me/messages/{id}/attachments?$select=...,contentId` is refused with a 400, because `contentId` belongs to `fileAttachment`. The app sees only `ok: false`, so every file on the email vanishes from the reading pane while Forward, which asks differently, still has it. Ask for it as `microsoft.graph.fileAttachment/contentId`. `mailLoadAttachments` now falls back to the base properties if even that is refused, because a rough match on a signature's pictures beats showing no files at all. Any `$select` on a collection of a polymorphic type has this trap.
+- **Graph's `isInline` and `hasAttachments` both lie.** A forwarded signature logo usually arrives with `isInline` false while the body still asks for it by `cid:`, and a message whose only pictures are inline reports `hasAttachments` false. Decide what to place in the body from the `cid:` links in the body, never from the flags. That was a real bug: the logo came out as a broken-image box with the alt text showing, and sat at the top of the message as a 45 KB attachment.
+- **Microsoft Graph `messages/delta` returns oldest first.** For newest-first you need `$orderby=receivedDateTime desc`, which is why the mail index does two passes: a shallow skim of every folder, then a deep read of each.
+- **Large Graph attachments come back without an id.** A small attachment (`POST /attachments`, under 3 MB) returns its id; `createUploadSession` chunks do not, so the id has to be looked up afterwards by name and size.
+- **The MCP connector speaks two protocol eras.** `MODERN = ["2026-07-28"]` has no initialize handshake and uses `server/discover`; `LEGACY` covers `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`. It also does elicitation and MCP-UI (`ui/initialize`, protocol `2026-01-26`). Changing one era's path means checking the other.
+- **Build:** hardened runtime, **not** App Sandbox, with `com.apple.security.automation.apple-events` entitled. Entitlements are in `build/entitlements.mac.plist`.
+
+## The Anthropic API
+
+In `main.js`:
+
+- `API_MODEL = 'claude-haiku-5-5'` (line ~2322)
+- `API_TIERS` (line ~2436): `fast` is Haiku with a 1,000-token cap, `smart` is `claude-sonnet-5-5` with 4,000
+- header `anthropic-version: '2026-10-21'`
+- `fast` sends `thinking: { type: 'disabled' }` and `output_config: { effort: 'low' }`
+
+The system prompt is sent as a cached block once it is over `CACHE_MIN` characters, because it is the same
+on every call. Below roughly 512 tokens nothing caches and nothing is charged for trying. A `fast` question
+over `FAST_MAX` characters is promoted to `smart`: Haiku charges five times as much for every token in a
+request once it passes 100,000 tokens, and the answer does not say it happened. There is no streaming.
+
+The running cost in Settings (`API_PRICE`, `fastUse` in `index.html`) prices fresh, cached and written
+tokens separately. If you change what is cached, change that too, or the figure quietly understates itself.
+
+## Publishing
+
+Only when Kevin says **publish**. See `.claude/skills/publish/SKILL.md`, or in short:
+
+1. Bump `version` in `package.json` (line 4) and the two `version` lines in `package-lock.json` (lines 3 and 9). All three must match.
+2. Commit and push to `claude/custom-ui-folder-nav-1vuehx`.
+3. The push to `claude-navigator/package.json` triggers `.github/workflows/claude-navigator-release.yml`, which builds, signs and notarises on `macos-latest` and publishes to the separate public repo `dupreez1979-sketch/claude-navigator-releases`.
+4. Watch the run with `gh api`. It usually takes 6 to 10 minutes.
+
+`claude-navigator-releases` is outside this session's GitHub scope, so the published asset cannot be read back from here. A workflow run that finishes with no failed steps is the available evidence.
+
+`RELEASING.md` is the user-facing version of all this, written for Kevin, including the one-time Apple and GitHub setup.
+
+## If a release run fails with no steps
+
+It happened once: a run sat for exactly 15 minutes, logged no runner name and ran zero steps. That is GitHub failing to allocate a macOS runner, not a problem with the code. A healthy run names its runner and its labels. Re-run it rather than changing anything:
+
+```bash
+gh api -X POST repos/dupreez1979-sketch/General-Internal/actions/runs/<run-id>/rerun
+```
