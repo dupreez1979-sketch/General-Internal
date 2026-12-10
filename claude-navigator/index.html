@@ -15206,7 +15206,14 @@ body { width: max-content !important; min-width: 0 !important; }
   async function mailLoadAttachments(accId, m, d) {
     const html = (d.body && d.body.content) || '';
     if (!m.hasAttachments && !/cid:/i.test(html)) return;
-    const r = await mailApi(accId, { path: `/me/messages/${m.id}/attachments?$select=id,name,contentType,size,isInline,contentId` });
+    // contentId belongs to fileAttachment, not to the base attachment type, so Graph refuses a bare
+    // $select=contentId with a 400 and every file on the email disappears from the message. The type cast
+    // is how you ask for it. If even that is refused, fall back to the base properties rather than show
+    // nothing: the files still list, only the match against a signature's pictures is rougher.
+    const attQ = sel => ({ path: `/me/messages/${m.id}/attachments?$select=${sel}` });
+    const ATT_BASE = 'id,name,contentType,size,isInline';
+    let r = await mailApi(accId, attQ(`${ATT_BASE},microsoft.graph.fileAttachment/contentId`));
+    if (!r.ok) r = await mailApi(accId, attQ(ATT_BASE));
     if (!r.ok || mailUi.msg !== m) return;
     const all = r.data.value || [];
     // Which pictures does the message actually ask for? Outlook marks a signature logo isInline only some of

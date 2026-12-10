@@ -33,11 +33,13 @@ const build = new Function('api', 'state', `
 `);
 
 // One message, served the way Graph serves it: a list, then one fetch per attachment.
-async function render(list, html, hasAttachments, contentType) {
+async function render(list, html, hasAttachments, contentType, refuse) {
   const asked = [];
   const api = path => {
     asked.push(path);
-    if (/\/attachments\?/.test(path)) return { ok: true, data: { value: list.map(a => Object.assign({}, a, { contentBytes: undefined })) } };
+    // Graph answers a $select it does not like with a 400, and the app sees only ok: false.
+    if (refuse && refuse.test(path)) return { ok: false, error: "Could not find a property named 'contentId' on type 'microsoft.graph.attachment'." };
+    if (/\/attachments\?/.test(path)) return { ok: true, data: { value: list.map(a => Object.assign({}, a, { contentBytes: a.listBytes ? a.contentBytes : undefined })) } };
     const id = path.split('/').pop();
     const a = list.find(x => x.id === id);
     return a && a.contentBytes ? { ok: true, data: { contentId: a.contentId, contentBytes: a.contentBytes } } : { ok: false };
@@ -197,6 +199,33 @@ const ok = (name, cond, got) => {
   {
     const r = await render([pic({ id: 'A1', name: 'image001.png', isInline: false, contentId: null, size: 900000 })], '<p>Hi</p>', true);
     ok('a large picture is a file whatever it is called', r.files.length === 1 && r.deco.length === 0, { f: r.files, d: r.deco });
+  }
+  // ---- Kevin's bug: every attachment vanished from the reading pane, but Forward still had it. ----
+  // contentId is a property of fileAttachment, not of the base attachment type, so Graph refused the
+  // listing outright and the app, seeing only ok: false, showed no files at all.
+  {
+    const file = { id: 'A1', name: 'Interim plan comments.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 48000, isInline: false, contentId: null };
+    const r = await render([file], '<p>comments for consideration (attached)</p>', true);
+    const first = r.asked.find(p => /\/attachments\?/.test(p)) || '';
+    ok('contentId is asked for through the fileAttachment cast', first.includes('microsoft.graph.fileAttachment/contentId'), first);
+    ok('and never as a bare property of the base type', !/\$select=[^&]*(^|,)contentId/.test(first), first);
+    ok('an attached document is listed', r.files.length === 1 && r.files[0].name === 'Interim plan comments.docx', r.files);
+
+    // If Graph ever refuses the cast too, the files still have to appear.
+    const r2 = await render([file], '<p>comments for consideration (attached)</p>', true, 'html', /fileAttachment/);
+    const tries = r2.asked.filter(p => /\/attachments\?/.test(p));
+    ok('a refused select is tried again without it', tries.length === 2, tries);
+    ok('the second try asks only for the base properties', tries[1] === '/me/messages/MSG/attachments?$select=id,name,contentType,size,isInline', tries[1]);
+    ok('and the document is listed all the same', r2.files.length === 1, r2.files);
+
+    // Both refused is the only case where nothing can be shown, and it must not throw.
+    const r3 = await render([file], '<p>Hi</p>', true, 'html', /attachments\?/);
+    ok('both refused shows nothing rather than throwing', r3.files.length === 0 && r3.deco.length === 0, { f: r3.files, d: r3.deco });
+  }
+  {
+    // The signature fix has to keep working through the cast: contentId still comes back in the listing.
+    const r = await render([pic({ isInline: false, contentId: 'logo@01DC' })], body('logo@01DC'), true);
+    ok('the cast still carries contentId, so the logo is still placed', r.body.includes('data:image/png;base64,' + LOGO), r.body);
   }
   ok('the fold-away is only ever a fold-away', /d\.decoShow = true; mailRenderMain\(\)/.test(src) && !/d\.deco\s*=\s*\[\]/.test(src.split('d.deco = rich')[1] || ''));
 
