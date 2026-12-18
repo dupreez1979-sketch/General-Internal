@@ -1142,6 +1142,13 @@
   dialog.sigman .sm-row { display: flex; gap: var(--sp-2); } dialog.sigman .sm-logo { display: grid; gap: var(--sp-1); font-size: var(--fs-body); margin-top: var(--sp-3); } dialog.sigman .dlg-actions { flex-wrap: wrap; } dialog.sigman .dlg-actions .btn, dialog.sigman .dlg-actions .btn-primary { white-space: nowrap; flex: none; }
   dialog > .sig-bar { position: sticky; left: auto; bottom: var(--sp-3); transform: none; max-width: none; margin: var(--sp-3); flex-wrap: wrap; z-index: 2; } dialog > .sig-bar > b { flex: 1; } dialog > .sig-bar .t { flex: 1 0 100%; order: 5; }
   .sig-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 22px; z-index: 76; display: flex; align-items: center; gap: var(--sp-3); background: var(--win); border: 1px solid var(--line); border-radius: var(--r-sheet); box-shadow: var(--e-sheet); padding: var(--sp-2h) var(--sp-3h); max-width: min(820px, 92vw); font-size: var(--fs-body); } .sig-bar .t { color: var(--muted); flex: 1; min-width: 0; } .sig-bar .t i { font-style: normal; font-weight: var(--fw-bold); color: var(--text); } .sig-bar .btn { white-space: nowrap; flex: none; }
+  dialog.peopledlg .pl-list { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--win); }
+  dialog.peopledlg .pl-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1h) var(--sp-2h); border-bottom: 1px solid var(--line); }
+  dialog.peopledlg .pl-row:last-child { border-bottom: 0; }
+  dialog.peopledlg .pl-who { flex: 1; min-width: 0; }
+  dialog.peopledlg .pl-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  dialog.peopledlg .pl-who span { display: block; font-size: var(--fs-caption); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  dialog.peopledlg .pl-when { font-size: var(--fs-caption); color: var(--text-dim); white-space: nowrap; }
   dialog.sigsrc .sig-src { width: 100%; min-height: 240px; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--fs-caption); line-height: 1.5; padding: var(--sp-2h); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--win); color: var(--text); resize: vertical; }
   dialog.mail-sigdlg .sig-ed { min-height: 140px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-control); padding: var(--sp-2h) var(--sp-3); font-size: var(--fs-body); outline: none; background: #fff; color: #1d1d1f; }
   .mail-acc.shared b { font-weight: var(--fw-bold); }
@@ -12204,11 +12211,12 @@ body { width: max-content !important; min-width: 0 !important; }
       clearTimeout(t); const last = (to.typing ? to.typing() : to.value).split(/[,;]/).pop().trim();
       if (last.length < 2) { sug.hidden = true; return; }
       t = setTimeout(async () => { const my = ++seq;
-        const pr = await mailApi(g.acc, { path: `/me/people?$search=${encodeURIComponent('"' + last.replace(/"/g, '') + '"')}&$top=6&$select=displayName,scoredEmailAddresses` });
+        const ppl = await mailSuggest(g.acc, last, 6);
         if (my !== seq) return;
-        const ppl = pr.ok ? (pr.data.value || []).map(x => ({ name: x.displayName, address: ((x.scoredEmailAddresses || [])[0] || {}).address })).filter(x => x.address) : [];
         sug.replaceChildren(); sug.hidden = !ppl.length;
-        for (const p of ppl) { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${p.name} <${p.address}>`; b.addEventListener('mousedown', ev => { ev.preventDefault(); const typed = to.typing ? to.typing() : '', whole = to.value, kept = typed && whole.endsWith(typed.trim()) ? whole.slice(0, whole.length - typed.trim().length) : whole; to.value = `${kept}${kept.trim() && !/[,;]\s*$/.test(kept) ? ', ' : ''}${p.name} <${p.address}>`; sug.hidden = true; to.focus(); to.dispatchEvent(new Event('change')); }); sug.appendChild(b); }
+        const say = p => (p.name && p.name !== p.address ? `${p.name} <${p.address}>` : p.address);
+        for (const p of ppl) { const b = document.createElement('button'); b.type = 'button'; b.textContent = say(p);
+          b.title = p.mine ? 'Someone you have written to or met from this profile' : 'From the people Microsoft knows about'; b.addEventListener('mousedown', ev => { ev.preventDefault(); const typed = to.typing ? to.typing() : '', whole = to.value, kept = typed && whole.endsWith(typed.trim()) ? whole.slice(0, whole.length - typed.trim().length) : whole; to.value = `${kept}${kept.trim() && !/[,;]\s*$/.test(kept) ? ', ' : ''}${say(p)}`; sug.hidden = true; to.focus(); to.dispatchEvent(new Event('change')); }); sug.appendChild(b); }
       }, 250);
     });
     try { dictateBtn(d.querySelector('[name="note"]')); } catch (er) { /* typing still works */ }
@@ -12221,6 +12229,7 @@ body { width: max-content !important; min-width: 0 !important; }
       const b = ev.currentTarget; b.disabled = true; b.textContent = 'Sending…';
       const r = await window.navigatorApp.acctEventForward(g.acc.split('>')[0], id, people.map(p => p.emailAddress), d.querySelector('[name="note"]').value.trim());
       if (!r || !r.ok) { b.disabled = false; b.textContent = 'Send'; return toast(`It was not forwarded: ${(r && r.error) || 'try again'}`); }
+      try { mailPeopleSaw(people.filter(z => !z.bad), g.acc); } catch (e0) { /* the book is a convenience */ }
       d.close(); chime('made'); toast(people.length === 1 ? `Invitation forwarded to ${people[0].emailAddress.name || people[0].emailAddress.address}` : `Invitation forwarded to ${people.length} people`);
     });
     setTimeout(() => to.focus(), 50);
@@ -12854,12 +12863,12 @@ body { width: max-content !important; min-width: 0 !important; }
         if (last.length < 2) { sug.hidden = true; return; }
         sugT = setTimeout(async () => {
           const my = ++seq, A = inst ? accId : (f('cal').value || '').split('\n')[0]; if (!A) return;
-          const pr = await mailApi(A, { path: `/me/people?$search=${encodeURIComponent('"' + last.replace(/"/g, '') + '"')}&$top=7&$select=displayName,scoredEmailAddresses` });
+          const got = await mailSuggest(A, last, 7);
           if (my !== seq) return;
           const have = new Set(mailParse(inp.value).filter(z => !z.bad).map(z => z.emailAddress.address.toLowerCase()));
-          const ppl = pr.ok ? (pr.data.value || []).map(x => ({ name: x.displayName, address: ((x.scoredEmailAddresses || [])[0] || {}).address })).filter(x => x.address && !have.has(x.address.toLowerCase())) : [];
+          const ppl = got.filter(x => !have.has(x.address.toLowerCase()));
           sug.replaceChildren(); sug.hidden = !ppl.length; at = 0; sug._ppl = ppl;
-          for (const pp of ppl) { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<b></b><span></span>'; b.querySelector('b').textContent = pp.name || pp.address; b.querySelector('span').textContent = pp.name && pp.name !== pp.address ? pp.address : ''; b.addEventListener('mousedown', ev => { ev.preventDefault(); pick(pp); }); sug.appendChild(b); }
+          for (const pp of ppl) { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<b></b><span></span>'; b.title = pp.mine ? 'Someone you have written to or met from this profile' : 'From the people Microsoft knows about'; b.querySelector('b').textContent = pp.name || pp.address; b.querySelector('span').textContent = pp.name && pp.name !== pp.address ? pp.address : ''; b.addEventListener('mousedown', ev => { ev.preventDefault(); pick(pp); }); sug.appendChild(b); }
           mark();
         }, 220);
       });
@@ -13173,6 +13182,8 @@ body { width: max-content !important; min-width: 0 !important; }
         if (ghost || before) { unGhost(); calRender(); if (!d.isConnected) { document.body.appendChild(d); d.show(); } }      // back comes the form, with everything you typed
         return toast(`It was not saved: ${r.error || 'try again'}`);
       }
+      // Everyone you invited goes in the book, so the next meeting in this profile suggests them back to you.
+      try { mailPeopleSaw(people.filter(z => !z.bad), inst ? accId : (f('cal').value || '').split('\n')[0]); } catch (e0) { /* the book is a convenience */ }
       // What the toast says has to match what Microsoft actually did, so count the people who are new to it.
       const had = new Set(((ev && ev.attendees) || []).map(z => String(((z.emailAddress || {}).address) || '').toLowerCase()).filter(Boolean));
       const added = people.filter(z => !z.bad && !had.has(String(z.emailAddress.address || '').toLowerCase())).length;
@@ -15951,11 +15962,12 @@ body { width: max-content !important; min-width: 0 !important; }
       const inp = e.target, last = (inp.typing ? inp.typing() : inp.value).split(/[,;]/).pop().trim();
       if (last.length < 2) { sug.hidden = true; return; }
       sugT = setTimeout(async () => {
-        const pr = await mailApi(acc.id, { path: `/me/people?$search=${encodeURIComponent('"' + last.replace(/"/g, '') + '"')}&$top=6&$select=displayName,scoredEmailAddresses` });
-        const ppl = pr.ok ? (pr.data.value || []).map(x => ({ name: x.displayName, address: ((x.scoredEmailAddresses || [])[0] || {}).address })).filter(x => x.address) : [];
+        const ppl = await mailSuggest(acc.id, last, 6);
         sug.replaceChildren(); sug.hidden = !ppl.length;
         (inp.closest('label') || inp.parentNode).after(sug);          // (below the whole row, not inside it)
-        for (const p of ppl) { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${p.name} <${p.address}>`; b.addEventListener('mousedown', ev => { ev.preventDefault(); const typed = inp.typing ? inp.typing() : '', whole = inp.value, kept = typed && whole.endsWith(typed.trim()) ? whole.slice(0, whole.length - typed.trim().length) : whole; inp.value = `${kept}${kept.trim() && !/[,;]\s*$/.test(kept) ? ', ' : ''}${p.name} <${p.address}>`; sug.hidden = true; inp.focus(); }); sug.appendChild(b); }
+        const say = p => (p.name && p.name !== p.address ? `${p.name} <${p.address}>` : p.address);
+        for (const p of ppl) { const b = document.createElement('button'); b.type = 'button'; b.textContent = say(p);
+          b.title = p.mine ? 'Someone you have written to from this profile' : 'From the people Microsoft knows about'; b.addEventListener('mousedown', ev => { ev.preventDefault(); const typed = inp.typing ? inp.typing() : '', whole = inp.value, kept = typed && whole.endsWith(typed.trim()) ? whole.slice(0, whole.length - typed.trim().length) : whole; inp.value = `${kept}${kept.trim() && !/[,;]\s*$/.test(kept) ? ', ' : ''}${say(p)}`; sug.hidden = true; inp.focus(); }); sug.appendChild(b); }
       }, 250);
     });
     el.addEventListener('focusout', () => setTimeout(() => { sug.hidden = true; }, 150));
@@ -17163,7 +17175,7 @@ body { width: max-content !important; min-width: 0 !important; }
   window.addEventListener('storage', e => {
     try {
       if (!e.newValue) return;
-      if (e.key === MAIL_KEY) { const n = JSON.parse(e.newValue); for (const k of ['profiles', 'sigs', 'shared', 'learn', 'lastStaffBy', 'lastBoard', 'threads']) if (n[k] !== undefined) mailState[k] = n[k]; if (mailOn()) mailSideRender(); }
+      if (e.key === MAIL_KEY) { const n = JSON.parse(e.newValue); for (const k of ['profiles', 'sigs', 'shared', 'learn', 'people', 'lastStaffBy', 'lastBoard', 'threads']) if (n[k] !== undefined) mailState[k] = n[k]; if (mailOn()) mailSideRender(); }
       else if (e.key === CAL_KEY) { const keep = calState.view; Object.assign(calState, JSON.parse(e.newValue)); calState.view = keep; if (calOn()) calRender(); }
       else if (e.key === LINKS_KEY) { const n = JSON.parse(e.newValue); if (Array.isArray(n)) { linkStore.length = 0; linkStore.push(...n); mailUi.rel = null; handIdx = null; } }
     } catch (err) { /* a half-written value: the next save puts it right */ }
@@ -18111,7 +18123,116 @@ body { width: max-content !important; min-width: 0 !important; }
     paint(true);
   }
   // What is learned from a reply you send: your own words (and the draft that was offered, if there was one).
+  // ----- The people you write to -------------------------------------------------------------------------------
+  // Suggestions used to come from Microsoft's /me/people and nowhere else. That is one mailbox's worth of
+  // Microsoft's own idea of relevance, so a profile on a newer mailbox got nothing useful, and two profiles
+  // sharing a mailbox got each other's people. Nothing typed in this app was ever written down.
+  // So the app keeps its own book, one for each profile: who you addressed, when, and how often. It is only ever
+  // added to by something you did yourself, a message you sent or a meeting you saved, never by reading your mail.
+  // It is kept on this Mac, in the same place as the rest of the Mail settings.
+  const PEOPLE_MAX = 400;                 // per profile; the least used and least recent go first
+  const mailPeopleAll = () => (mailState.people = mailState.people || {});
+  const mailPeopleOf = pid => { const b = mailPeopleAll(); const k = pid || '_'; return (b[k] = b[k] || []); };
+  // How far up the list somebody sits: how often you have written to them, and how lately. One burst of addresses
+  // in a single week never pushes out the person you write to every month.
+  const mailPeopleRank = p => (p.c || 1) * 3 + Math.max(0, 60 - Math.floor((Date.now() - (p.at || 0)) / 86400e3));
+  // Which books a person goes into. Normally the profile you are in. Under All Profiles there is no one answer, so
+  // it goes to the profiles the account itself belongs to, and only to the shared book if it belongs to none.
+  const mailPeopleKeys = accId => {
+    if (state.profileId) return [state.profileId];
+    let ps = []; try { ps = mailProf(accId) || []; } catch (e) { ps = []; }
+    return ps.length ? ps.slice() : ['_'];
+  };
+  // Which books are read: the profile you are in, or all of them under All Profiles.
+  const mailPeopleBooks = () => { const b = mailPeopleAll(); return state.profileId ? [mailPeopleOf(state.profileId)] : Object.keys(b).map(k => b[k]); };
+  const PEOPLE_ADR = /^[^@\s<>,;"]+@[^@\s<>,;".]+\.[^@\s<>,;"]+$/;
+  function mailPeopleSaw(who, accId) {
+    try {
+      const keys = mailPeopleKeys(accId); let any = false;
+      for (const w of who || []) {
+        const e = (w && w.emailAddress) || w || {};
+        const ad = String(e.address || '').trim().toLowerCase();
+        if (!ad || !PEOPLE_ADR.test(ad)) continue;
+        const nm = String(e.name || '').trim();
+        for (const k of keys) {
+          const book = mailPeopleOf(k), hit = book.find(z => z.a === ad);
+          if (hit) { if (nm && nm.toLowerCase() !== ad) hit.n = nm; hit.at = Date.now(); hit.c = (hit.c || 1) + 1; }
+          else book.push({ a: ad, n: nm && nm.toLowerCase() !== ad ? nm : '', at: Date.now(), c: 1 });
+        }
+        any = true;
+      }
+      if (!any) return;
+      for (const k of keys) { const book = mailPeopleOf(k); if (book.length > PEOPLE_MAX) { book.sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x)); book.splice(PEOPLE_MAX); } }
+      mailSave();
+    } catch (e) { /* the book is a convenience, never the point */ }
+  }
+  // What the book has for what you have typed. Any word of a name matches, so Eva Di Cesare comes up for “eva”
+  // and for “cesare”, and so does anything inside the address itself.
+  function mailPeopleFind(q, top = 6) {
+    const t = String(q || '').trim().toLowerCase();
+    if (t.length < 2) return [];
+    const word = v => String(v || '').toLowerCase().split(/[\s.,_'@-]+/).some(w => w.startsWith(t));
+    const best = new Map();
+    for (const book of mailPeopleBooks()) for (const p of book) {
+      if (!word(p.n) && !word(p.a) && !String(p.a).includes(t)) continue;
+      const was = best.get(p.a);
+      if (!was || mailPeopleRank(p) > mailPeopleRank(was)) best.set(p.a, p);
+    }
+    return [...best.values()].sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x)).slice(0, top)
+      .map(p => ({ name: p.n || p.a, address: p.a, mine: true }));
+  }
+  // Every box that suggests people asks this one function: your own book first, because you chose those people
+  // yourself, then whoever Microsoft knows about, with nobody listed twice.
+  async function mailSuggest(accId, q, top = 6) {
+    const out = mailPeopleFind(q, top), seen = new Set(out.map(p => p.address));
+    if (out.length >= top || !accId) return out;
+    try {
+      const pr = await mailApi(accId, { path: `/me/people?$search=${encodeURIComponent('"' + String(q || '').replace(/"/g, '') + '"')}&$top=${top}&$select=displayName,scoredEmailAddresses` });
+      for (const x of (pr.ok && pr.data && pr.data.value) || []) {
+        const ad = String(((x.scoredEmailAddresses || [])[0] || {}).address || '').trim().toLowerCase();
+        if (!ad || seen.has(ad)) continue;
+        seen.add(ad); out.push({ name: x.displayName || ad, address: ad, mine: false });
+        if (out.length >= top) break;
+      }
+    } catch (e) { /* the book on its own is still worth showing */ }
+    return out;
+  }
+  // Everything the book holds, so it can be read and pruned. It is personal to Kevin and kept on this Mac, so
+  // there has to be somewhere he can see all of it and take somebody out.
+  function mailPeopleDlg() {
+    const pro = activeProfile();
+    const d = mailDlg('peopledlg', `<h2>People You Write To</h2><p class="hint"></p><div class="pl-list"></div>
+      <div class="dlg-actions"><button class="btn" data-x="forget">Forget Them All</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="ok">Done</button></div>`);
+    d.querySelector('.hint').textContent = `${pro ? pro.name : 'All profiles'}: ${pro ? 'the people you have written to or invited from this profile. Each profile has its own list' : 'every profile\u2019s list together. Go into a profile to see and prune just that one'}. They are suggested as you type a name. Kept on this Mac, never sent anywhere.`;
+    const paint = () => {
+      const box = d.querySelector('.pl-list'), rows = [];
+      for (const book of mailPeopleBooks()) for (const q of book) if (!rows.some(z => z.a === q.a)) rows.push(q);
+      rows.sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x));
+      box.replaceChildren();
+      d.querySelector('[data-x="forget"]').disabled = !rows.length;
+      if (!rows.length) { const e = document.createElement('p'); e.className = 'pl-row pl-when'; e.textContent = pro ? 'Nobody yet. Send an email or save a meeting from this profile and they go in here.' : 'Nobody yet.'; box.appendChild(e); return; }
+      for (const q of rows) {
+        const r = document.createElement('div'); r.className = 'pl-row';
+        const w = document.createElement('span'); w.className = 'pl-who'; w.innerHTML = '<b></b><span></span>';
+        w.querySelector('b').textContent = q.n || q.a; w.querySelector('span').textContent = q.n ? q.a : '';
+        const when = document.createElement('span'); when.className = 'pl-when';
+        const days = Math.floor((Date.now() - (q.at || 0)) / 86400e3);
+        when.textContent = `${q.c || 1}\u00d7, ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 30 ? days + ' days ago' : new Date(q.at).toLocaleDateString('en-AU', { month: 'short', year: 'numeric' })}`;
+        const x = document.createElement('button'); x.className = 'btn'; x.textContent = 'Forget'; x.title = `Take ${q.n || q.a} out of the list. Nothing else changes.`;
+        x.addEventListener('click', () => { for (const book of mailPeopleBooks()) { const i = book.findIndex(z => z.a === q.a); if (i >= 0) book.splice(i, 1); } mailSave(); paint(); });
+        r.append(w, when, x); box.appendChild(r);
+      }
+    };
+    paint();
+    d.querySelector('[data-x="forget"]').addEventListener('click', async () => {
+      if (!(await askOk(pro ? `Forget everyone you write to in ${pro.name}? They are suggested again as you use them.` : 'Forget everyone you write to, in every profile? They are suggested again as you use them.'))) return;
+      for (const book of mailPeopleBooks()) book.length = 0; mailSave(); paint();
+    });
+    d.querySelector('[data-x="ok"]').addEventListener('click', () => d.close());
+  }
   function mailLearnFromSent(C, v) {
+    // Who it went to goes in the book whatever the message was, so a one-line reply counts as much as a long one.
+    try { mailPeopleSaw(v.lists.to.concat(v.lists.cc, v.lists.bcc).filter(z => !z.bad), C.acc); } catch (e) { /* the book is a convenience */ }
     try {
       if (!['reply', 'replyAll', 'forward', 'new'].includes(C.mode)) return;
       const text = (C.userText ? C.userText() : '').trim();
@@ -19484,6 +19605,7 @@ body { width: max-content !important; min-width: 0 !important; }
         row('Write a Reply When I Press Reply', auto ? 'On. A reply is written while you read, and is waiting when you press Reply.' : 'Off. Replies start empty; press Write It when you want one.', [auto ? 'Turn Off' : 'Turn On', () => { L.auto = !auto; mailSave(); show(); }]);
         row('Lay Out an Email I Dictate', lay ? 'On. Words you dictate into an email are set out with a greeting and a sign-off.' : 'Off. Your words go in as you said them.', [lay ? 'Turn Off' : 'Turn On', () => { ls.set('claudeNavigator.dictLayout', lay ? 'off' : 'on'); show(); }]);
         row('How I Write', 'Your standing notes for everything written for you, and what has been learned from what you send.', ['Open\u2026', leave(() => mailDraftPrefs())]);
+        row('People You Write To', 'Everyone you have written to or invited from this profile, suggested back to you as you type a name. Kept on this Mac.', ['Open\u2026', leave(() => mailPeopleDlg())]);
       },
       dictation: row => {
         const tidy = ls.get('claudeNavigator.dictTidy') !== 'off', off = ls.get('claudeNavigator.sounds') === 'off';
