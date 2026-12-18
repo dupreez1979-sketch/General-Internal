@@ -13150,8 +13150,10 @@ body { width: max-content !important; min-width: 0 !important; }
             const id = inst ? ev.id : r.data.id, made = r.data || {};
             const up = await mailApi(A, { method: 'POST', path: `/me/events/${id}/attachments`, body: { '@odata.type': '#microsoft.graph.fileAttachment', name: 'invitation.png', contentType: 'image/png', contentBytes: hero.url.split(',')[1], isInline: true, contentId: cid } });
             if (inst) { const pe = await mailApi(A, { method: 'PATCH', path: `/me/events/${id}/extensions/${INVITE_EXT}`, body: extBody }); if (!pe.ok) await mailApi(A, { method: 'POST', path: `/me/events/${id}/extensions`, body: extBody }); }
-            const last = {};
-            if (!inst) last.attendees = body.attendees;
+            // The people go on last, in a request of their own. Graph then tells only the ones who changed, so
+            // adding somebody does not send a fresh invitation to everybody already on the meeting. On an edit this
+            // was left out altogether, so anybody typed into Invite was quietly dropped and nobody was told.
+            const last = { attendees: body.attendees };
             const join = (made.onlineMeeting && made.onlineMeeting.joinUrl) || made.onlineMeetingUrl || '';
             if (online && !inst) {      // Teams adds its own joining details under ours: they are kept, and our button gets the real link
               const cur = await mailApi(A, { path: `/me/events/${id}?$select=body`, prefer: 'outlook.body-content-type="html"' });
@@ -13171,7 +13173,12 @@ body { width: max-content !important; min-width: 0 !important; }
         if (ghost || before) { unGhost(); calRender(); if (!d.isConnected) { document.body.appendChild(d); d.show(); } }      // back comes the form, with everything you typed
         return toast(`It was not saved: ${r.error || 'try again'}`);
       }
-      chime('made'); toast(r.queued ? `In the Outbox. The meeting is made${people.length ? ' and the invitations sent' : ''} when you are back online.` : inst ? 'Meeting changed' : people.length ? 'Meeting made and invitations sent' : 'Meeting made');
+      // What the toast says has to match what Microsoft actually did, so count the people who are new to it.
+      const had = new Set(((ev && ev.attendees) || []).map(z => String(((z.emailAddress || {}).address) || '').toLowerCase()).filter(Boolean));
+      const added = people.filter(z => !z.bad && !had.has(String(z.emailAddress.address || '').toLowerCase())).length;
+      chime('made'); toast(r.queued ? `In the Outbox. The meeting is made${people.length ? ' and the invitations sent' : ''} when you are back online.`
+        : inst ? (added ? `Meeting changed, and ${added === 1 ? 'the person' : `the ${added} people`} you added ${added === 1 ? 'has' : 'have'} been sent the invitation` : people.length ? 'Meeting changed. Everyone invited has been told.' : 'Meeting changed')
+        : people.length ? 'Meeting made and invitations sent' : 'Meeting made');
       shut(); calClosePop(); calGReload();
     });
     // With people invited, the button says Send, because saving sends them the invitation; with nobody, it is Save.
