@@ -12229,7 +12229,7 @@ body { width: max-content !important; min-width: 0 !important; }
       const b = ev.currentTarget; b.disabled = true; b.textContent = 'Sending…';
       const r = await window.navigatorApp.acctEventForward(g.acc.split('>')[0], id, people.map(p => p.emailAddress), d.querySelector('[name="note"]').value.trim());
       if (!r || !r.ok) { b.disabled = false; b.textContent = 'Send'; return toast(`It was not forwarded: ${(r && r.error) || 'try again'}`); }
-      try { mailPeopleSaw(people.filter(z => !z.bad), g.acc); } catch (e0) { /* the book is a convenience */ }
+      try { mailPeopleSaw(people.filter(z => !z.bad)); } catch (e0) { /* the book is a convenience */ }
       d.close(); chime('made'); toast(people.length === 1 ? `Invitation forwarded to ${people[0].emailAddress.name || people[0].emailAddress.address}` : `Invitation forwarded to ${people.length} people`);
     });
     setTimeout(() => to.focus(), 50);
@@ -13183,7 +13183,7 @@ body { width: max-content !important; min-width: 0 !important; }
         return toast(`It was not saved: ${r.error || 'try again'}`);
       }
       // Everyone you invited goes in the book, so the next meeting in this profile suggests them back to you.
-      try { mailPeopleSaw(people.filter(z => !z.bad), inst ? accId : (f('cal').value || '').split('\n')[0]); } catch (e0) { /* the book is a convenience */ }
+      try { mailPeopleSaw(people.filter(z => !z.bad)); } catch (e0) { /* the book is a convenience */ }
       // What the toast says has to match what Microsoft actually did, so count the people who are new to it.
       const had = new Set(((ev && ev.attendees) || []).map(z => String(((z.emailAddress || {}).address) || '').toLowerCase()).filter(Boolean));
       const added = people.filter(z => !z.bad && !had.has(String(z.emailAddress.address || '').toLowerCase())).length;
@@ -18127,58 +18127,62 @@ body { width: max-content !important; min-width: 0 !important; }
   // Suggestions used to come from Microsoft's /me/people and nowhere else. That is one mailbox's worth of
   // Microsoft's own idea of relevance, so a profile on a newer mailbox got nothing useful, and two profiles
   // sharing a mailbox got each other's people. Nothing typed in this app was ever written down.
-  // So the app keeps its own book, one for each profile: who you addressed, when, and how often. It is only ever
-  // added to by something you did yourself, a message you sent or a meeting you saved, never by reading your mail.
-  // It is kept on this Mac, in the same place as the rest of the Mail settings.
-  const PEOPLE_MAX = 400;                 // per profile; the least used and least recent go first
-  const mailPeopleAll = () => (mailState.people = mailState.people || {});
-  const mailPeopleOf = pid => { const b = mailPeopleAll(); const k = pid || '_'; return (b[k] = b[k] || []); };
+  // So the app keeps its own book: who you addressed, when, and how often. It is only ever added to by something
+  // you did yourself, a message you sent or a meeting you saved, never by reading your mail. It is kept on this
+  // Mac, in the same place as the rest of the Mail settings.
+  //
+  // There is ONE book, not one for each profile. You write to the same people from different organisations, and a
+  // name you have used before has to come up wherever you are. 0.8.50 kept a book per profile, so a box in NCTI
+  // could not see anybody you had only ever written to from Monkey Baa, which is the opposite of what the book is
+  // for. Anything kept the old way is folded into the one book the first time it is read, counts added together.
+  const PEOPLE_MAX = 600;                 // the least used and least recent go first
+  const mailPeopleAll = () => {
+    const b = mailState.people;
+    if (Array.isArray(b)) return b;
+    const one = [];
+    if (b && typeof b === 'object') for (const k of Object.keys(b)) for (const q of (Array.isArray(b[k]) ? b[k] : [])) {
+      if (!q || !q.a) continue;
+      const hit = one.find(z => z.a === q.a);
+      if (hit) { hit.c = (hit.c || 1) + (q.c || 1); if ((q.at || 0) > (hit.at || 0)) hit.at = q.at; if (!hit.n && q.n) hit.n = q.n; }
+      else one.push({ a: q.a, n: q.n || '', at: q.at || 0, c: q.c || 1 });
+    }
+    return (mailState.people = one);
+  };
   // How far up the list somebody sits: how often you have written to them, and how lately. One burst of addresses
   // in a single week never pushes out the person you write to every month.
   const mailPeopleRank = p => (p.c || 1) * 3 + Math.max(0, 60 - Math.floor((Date.now() - (p.at || 0)) / 86400e3));
-  // Which books a person goes into. Normally the profile you are in. Under All Profiles there is no one answer, so
-  // it goes to the profiles the account itself belongs to, and only to the shared book if it belongs to none.
-  const mailPeopleKeys = accId => {
-    if (state.profileId) return [state.profileId];
-    let ps = []; try { ps = mailProf(accId) || []; } catch (e) { ps = []; }
-    return ps.length ? ps.slice() : ['_'];
-  };
-  // Which books are read: the profile you are in, or all of them under All Profiles.
-  const mailPeopleBooks = (pid) => { const b = mailPeopleAll(); const k = pid || state.profileId; return k ? [mailPeopleOf(k)] : Object.keys(b).map(z => b[z]); };
   const PEOPLE_ADR = /^[^@\s<>,;"]+@[^@\s<>,;".]+\.[^@\s<>,;"]+$/;
-  function mailPeopleSaw(who, accId) {
+  function mailPeopleSaw(who) {
     try {
-      const keys = mailPeopleKeys(accId); let any = false;
+      const book = mailPeopleAll(); let any = false;
       for (const w of who || []) {
         const e = (w && w.emailAddress) || w || {};
         const ad = String(e.address || '').trim().toLowerCase();
         if (!ad || !PEOPLE_ADR.test(ad)) continue;
         const nm = String(e.name || '').trim();
-        for (const k of keys) {
-          const book = mailPeopleOf(k), hit = book.find(z => z.a === ad);
-          if (hit) { if (nm && nm.toLowerCase() !== ad) hit.n = nm; hit.at = Date.now(); hit.c = (hit.c || 1) + 1; }
-          else book.push({ a: ad, n: nm && nm.toLowerCase() !== ad ? nm : '', at: Date.now(), c: 1 });
-        }
+        const hit = book.find(z => z.a === ad);
+        if (hit) { if (nm && nm.toLowerCase() !== ad) hit.n = nm; hit.at = Date.now(); hit.c = (hit.c || 1) + 1; }
+        else book.push({ a: ad, n: nm && nm.toLowerCase() !== ad ? nm : '', at: Date.now(), c: 1 });
         any = true;
       }
       if (!any) return;
-      for (const k of keys) { const book = mailPeopleOf(k); if (book.length > PEOPLE_MAX) { book.sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x)); book.splice(PEOPLE_MAX); } }
+      if (book.length > PEOPLE_MAX) { book.sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x)); book.splice(PEOPLE_MAX); }
       mailSave();
     } catch (e) { /* the book is a convenience, never the point */ }
   }
   // What the book has for what you have typed. Any word of a name matches, so Eva Di Cesare comes up for “eva”
   // and for “cesare”, and so does anything inside the address itself.
-  function mailPeopleFind(q, top = 6, pid) {
+  function mailPeopleFind(q, top = 6) {
     const t = String(q || '').trim().toLowerCase();
     if (t.length < 2) return [];
     const word = v => String(v || '').toLowerCase().split(/[\s.,_'@-]+/).some(w => w.startsWith(t));
-    const best = new Map();
-    for (const book of mailPeopleBooks(pid)) for (const p of book) {
+    const out = [];
+    for (const p of mailPeopleAll()) {
+      if (!p || !p.a) continue;
       if (!word(p.n) && !word(p.a) && !String(p.a).includes(t)) continue;
-      const was = best.get(p.a);
-      if (!was || mailPeopleRank(p) > mailPeopleRank(was)) best.set(p.a, p);
+      out.push(p);
     }
-    return [...best.values()].sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x)).slice(0, top)
+    return out.sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x)).slice(0, top)
       .map(p => ({ name: p.n || p.a, address: p.a, mine: true }));
   }
   // Every box that suggests people asks this one function: your own book first, because you chose those people
@@ -18200,17 +18204,15 @@ body { width: max-content !important; min-width: 0 !important; }
   // Everything the book holds, so it can be read and pruned. It is personal to Kevin and kept on this Mac, so
   // there has to be somewhere he can see all of it and take somebody out.
   function mailPeopleDlg() {
-    const pro = activeProfile();
     const d = mailDlg('peopledlg', `<h2>People You Write To</h2><p class="hint"></p><div class="pl-list"></div>
       <div class="dlg-actions"><button class="btn" data-x="forget">Forget Them All</button><span class="dlg-spacer"></span><button class="btn-primary" data-x="ok">Done</button></div>`);
-    d.querySelector('.hint').textContent = `${pro ? pro.name : 'All profiles'}: ${pro ? 'the people you have written to or invited from this profile. Each profile has its own list' : 'every profile\u2019s list together. Go into a profile to see and prune just that one'}. They are suggested as you type a name. Kept on this Mac, never sent anywhere.`;
+    d.querySelector('.hint').textContent = 'Everyone you have written to or invited, from any profile. One list: the people you write to do not change with the profile you are in, so they are suggested as you type a name wherever you are. Kept on this Mac, never sent anywhere.';
     const paint = () => {
-      const box = d.querySelector('.pl-list'), rows = [];
-      for (const book of mailPeopleBooks()) for (const q of book) if (!rows.some(z => z.a === q.a)) rows.push(q);
+      const box = d.querySelector('.pl-list'), rows = mailPeopleAll().slice();
       rows.sort((x, y) => mailPeopleRank(y) - mailPeopleRank(x));
       box.replaceChildren();
       d.querySelector('[data-x="forget"]').disabled = !rows.length;
-      if (!rows.length) { const e = document.createElement('p'); e.className = 'pl-row pl-when'; e.textContent = pro ? 'Nobody yet. Send an email or save a meeting from this profile and they go in here.' : 'Nobody yet.'; box.appendChild(e); return; }
+      if (!rows.length) { const e = document.createElement('p'); e.className = 'pl-row pl-when'; e.textContent = 'Nobody yet. Send an email or save a meeting and they go in here.'; box.appendChild(e); return; }
       for (const q of rows) {
         const r = document.createElement('div'); r.className = 'pl-row';
         const w = document.createElement('span'); w.className = 'pl-who'; w.innerHTML = '<b></b><span></span>';
@@ -18219,20 +18221,20 @@ body { width: max-content !important; min-width: 0 !important; }
         const days = Math.floor((Date.now() - (q.at || 0)) / 86400e3);
         when.textContent = `${q.c || 1}\u00d7, ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 30 ? days + ' days ago' : new Date(q.at).toLocaleDateString('en-AU', { month: 'short', year: 'numeric' })}`;
         const x = document.createElement('button'); x.className = 'btn'; x.textContent = 'Forget'; x.title = `Take ${q.n || q.a} out of the list. Nothing else changes.`;
-        x.addEventListener('click', () => { for (const book of mailPeopleBooks()) { const i = book.findIndex(z => z.a === q.a); if (i >= 0) book.splice(i, 1); } mailSave(); paint(); });
+        x.addEventListener('click', () => { const book = mailPeopleAll(), i = book.findIndex(z => z.a === q.a); if (i >= 0) book.splice(i, 1); mailSave(); paint(); });
         r.append(w, when, x); box.appendChild(r);
       }
     };
     paint();
     d.querySelector('[data-x="forget"]').addEventListener('click', async () => {
-      if (!(await askOk(pro ? `Forget everyone you write to in ${pro.name}? They are suggested again as you use them.` : 'Forget everyone you write to, in every profile? They are suggested again as you use them.'))) return;
-      for (const book of mailPeopleBooks()) book.length = 0; mailSave(); paint();
+      if (!(await askOk('Forget everyone you write to? They are suggested again as you use them.'))) return;
+      mailPeopleAll().length = 0; mailSave(); paint();
     });
     d.querySelector('[data-x="ok"]').addEventListener('click', () => d.close());
   }
   function mailLearnFromSent(C, v) {
     // Who it went to goes in the book whatever the message was, so a one-line reply counts as much as a long one.
-    try { mailPeopleSaw(v.lists.to.concat(v.lists.cc, v.lists.bcc).filter(z => !z.bad), C.acc); } catch (e) { /* the book is a convenience */ }
+    try { mailPeopleSaw(v.lists.to.concat(v.lists.cc, v.lists.bcc).filter(z => !z.bad)); } catch (e) { /* the book is a convenience */ }
     try {
       if (!['reply', 'replyAll', 'forward', 'new'].includes(C.mode)) return;
       const text = (C.userText ? C.userText() : '').trim();
@@ -19605,7 +19607,7 @@ body { width: max-content !important; min-width: 0 !important; }
         row('Write a Reply When I Press Reply', auto ? 'On. A reply is written while you read, and is waiting when you press Reply.' : 'Off. Replies start empty; press Write It when you want one.', [auto ? 'Turn Off' : 'Turn On', () => { L.auto = !auto; mailSave(); show(); }]);
         row('Lay Out an Email I Dictate', lay ? 'On. Words you dictate into an email are set out with a greeting and a sign-off.' : 'Off. Your words go in as you said them.', [lay ? 'Turn Off' : 'Turn On', () => { ls.set('claudeNavigator.dictLayout', lay ? 'off' : 'on'); show(); }]);
         row('How I Write', 'Your standing notes for everything written for you, and what has been learned from what you send.', ['Open\u2026', leave(() => mailDraftPrefs())]);
-        row('People You Write To', 'Everyone you have written to or invited from this profile, suggested back to you as you type a name. Kept on this Mac.', ['Open\u2026', leave(() => mailPeopleDlg())]);
+        row('People You Write To', 'Everyone you have written to or invited, from any profile, suggested back to you as you type a name. One list for all of them. Kept on this Mac.', ['Open\u2026', leave(() => mailPeopleDlg())]);
       },
       dictation: row => {
         const tidy = ls.get('claudeNavigator.dictTidy') !== 'off', off = ls.get('claudeNavigator.sounds') === 'off';
@@ -20002,42 +20004,31 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     if (q.kind === 'lookup_address') {
       const name = String(a.name || '').trim().slice(0, 120); if (!name) return 'No name was given.';
-      // Kevin keeps his organisations apart, so an address is looked for in the one Claude named and nowhere else.
-      // Without a named profile this used to ask every account, which is how a Monkey Baa address came back while
-      // he was working in NCTI. It still answers, because a wrong profile beats no answer, but every address is
-      // labelled with the profile it came from and Claude is told to name the profile next time.
+      // One book of people, whatever profile he is in. He writes to the same people from more than one
+      // organisation, so a name he has used before has to come back wherever he is asking from. A profile, if one
+      // is named, only decides which mailbox is asked first when the book has nothing: it never narrows the answer.
       const want = String(a.profile || '').trim().toLowerCase();
       const pro = want ? (profiles().find(x => String(x.name || '').trim().toLowerCase() === want)
         || profiles().find(x => { const n = String(x.name || '').trim().toLowerCase(); return n && (n.includes(want) || want.includes(n)); })) : null;
-      if (want && !pro) return `He has no profile called “${String(a.profile).slice(0, 60)}”. Ask list_staff for the names of his profiles and use one of those.`;
-      const look = pro ? profiles().filter(x => x.id === pro.id) : profiles();
       const seen = new Set(), hits = [];
-      const add = (nm, ad, from) => { const k = String(ad).toLowerCase(); if (!ad || seen.has(k)) return; seen.add(k); hits.push({ line: `${String(nm || name).replace(/[<>,]/g, ' ').trim()} <${ad}>`, from }); };
-      for (const pf of look.slice(0, 8)) {
-        // His own book first: those are people he chose himself, in that profile.
-        for (const z of mailPeopleFind(name, 3, pf.id)) add(z.name, z.address, pf.name);
-        if (hits.length >= 3) break;
-        for (const A of planAccs(pf.id).slice(0, 2)) {
+      const add = (nm, ad) => { const k = String(ad || '').toLowerCase(); if (!ad || seen.has(k)) return; seen.add(k); hits.push(`${String(nm || name).replace(/[<>,]/g, ' ').trim()} <${ad}>`); };
+      // His own book first: those are people he chose himself.
+      for (const z of mailPeopleFind(name, 3)) add(z.name, z.address);
+      // Then Microsoft. The named profile's accounts are asked first, the others after, because somebody he has
+      // not written to yet is still worth finding in whichever mailbox happens to know them.
+      if (hits.length < 3) {
+        const first = pro ? planAccs(pro.id) : [];
+        for (const A of first.concat(planAccs().filter(x => !first.includes(x))).slice(0, 4)) {
           try { const pr = await mailApi(A.id, { path: `/me/people?$search=${encodeURIComponent('"' + name.replace(/"/g, '') + '"')}&$top=3&$select=displayName,scoredEmailAddresses` });
-            for (const x of (pr.ok && pr.data.value) || []) add(x.displayName, ((x.scoredEmailAddresses || [])[0] || {}).address, pf.name);
+            for (const x of (pr.ok && pr.data.value) || []) add(x.displayName, ((x.scoredEmailAddresses || [])[0] || {}).address);
           } catch (e) { /* that account could not be asked */ }
           if (hits.length >= 3) break;
         }
-        if (hits.length >= 3) break;
-      }
-      // An account in no profile at all is still his, so it is asked when a profile was not named.
-      if (!pro && hits.length < 3) for (const A of planAccs().filter(x => !mailProf(x.id).length).slice(0, 2)) {
-        try { const pr = await mailApi(A.id, { path: `/me/people?$search=${encodeURIComponent('"' + name.replace(/"/g, '') + '"')}&$top=3&$select=displayName,scoredEmailAddresses` });
-          for (const x of (pr.ok && pr.data.value) || []) add(x.displayName, ((x.scoredEmailAddresses || [])[0] || {}).address, '');
-        } catch (e) { /* that account could not be asked */ }
       }
       if (!hits.length) return !accs.length ? 'No mail account is connected in the app, so it could not look.'
-        : pro ? `Nobody he writes to in ${pro.name} matches “${name}”. Give the name as it is and he will pick the address.`
         : `Nobody he writes to matches “${name}”. Give the name as it is and he will pick the address.`;
-      const list = hits.slice(0, 3).map(h => h.from && !pro ? `${h.line} — ${h.from}` : h.line).join('\n');
-      return (pro ? `People he writes to in ${pro.name} who match “${name}”:\n` : `People he writes to who match “${name}”, with the profile each one is from:\n`) + list
-        + (hits.length > 1 ? '\nIf it is not plain which one he means, ask him.' : '')
-        + (pro ? '' : '\nHe keeps his organisations apart. Pass profile next time so only that one is looked in.');
+      return `People he writes to who match “${name}”:\n` + hits.slice(0, 3).join('\n')
+        + (hits.length > 1 ? '\nIf it is not plain which one he means, ask him.' : '');
     }
     if (q.kind === 'find_free_time') {
       const D = /^\d{4}-\d{2}-\d{2}$/, T = /^\d{2}:\d{2}$/; if (!D.test(String(a.from)) || !D.test(String(a.to))) return 'The days were not given as YYYY-MM-DD.';

@@ -1,8 +1,15 @@
-// Kevin keeps his organisations apart. Asking the app for an address did not.
+// Which accounts a profile may reach, and what the app answers when Claude asks for somebody's address.
 //
-// mailVisible() narrows accounts to the profile you are in. planAccs() did not narrow at all, and every Chief of
-// Staff and connector path runs through it, so lookup_address asked up to four accounts with no profile filter.
-// That is how a Monkey Baa address came back while he was working in NCTI.
+// Two different things, and they settled in different places.
+//
+// planAccs() narrows accounts to a profile. Every Chief of Staff and connector path runs through it, and it used
+// not to narrow at all, so finding a calendar entry by name could reach into the wrong organisation. It takes a
+// profile now, and planFind tries the profile on screen before the rest.
+//
+// lookup_address is the other one, and it goes the other way. 0.8.50 made it answer out of one profile's book
+// only. Kevin asked for the opposite: he writes to the same people from more than one organisation, so anybody he
+// has written to has to come back whatever profile he is in. A profile, if one is named, now only decides which
+// mailbox Microsoft is asked first. It never narrows the answer.
 //
 // The real code is lifted out of index.html rather than retyped, so this cannot pass against a copy that has gone.
 const fs = require('fs');
@@ -62,8 +69,8 @@ const lookup = (opts) => {
     opts.a || {},
     opts.accs === undefined ? (opts.accounts || []) : opts.accs,
     () => profs,
-    // The real one matches any word of a name or of the address; this is enough to tell the books apart.
-    (q, top, pid) => ((opts.book || {})[pid] || []).filter(z => `${z.name} ${z.address}`.toLowerCase().includes(String(q).toLowerCase())).slice(0, top),
+    // One book, no profile to narrow it by. The real one matches any word of a name or of the address.
+    (q, top) => (opts.book || []).filter(z => `${z.name} ${z.address}`.toLowerCase().includes(String(q).toLowerCase())).slice(0, top),
     pid => (opts.accounts || []).filter(x => !pid || (x.profiles || []).includes(pid)),
     async (id, req) => { asked.push(id); return (opts.graph || (() => ({ ok: false })))(id, req); },
     id => ((opts.accounts || []).find(x => x.id === id) || {}).profiles || [],
@@ -76,72 +83,77 @@ const ACCS = [
   { id: 'mb', profiles: ['p-mb'] },
   { id: 'nc', profiles: ['p-nc'] },
 ];
-const book = {
-  'p-mb': [{ name: 'Eva Di Cesare', address: 'eva@monkeybaa.example', mine: true }],
-  'p-nc': [{ name: 'Nick Example', address: 'nick@ncti.example', mine: true }],
-};
+// One book. Eva was first written to from Monkey Baa; Nick from NCTI. Both are simply people he writes to.
+const book = [
+  { name: 'Eva Di Cesare', address: 'eva@monkeybaa.example', mine: true },
+  { name: 'Nick Example', address: 'nick@ncti.example', mine: true },
+];
 
 (async () => {
   {
-    const { text, asked } = await lookup({ a: { name: 'Eva', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('a name asked for in NCTI does not come back from Monkey Baa', !text.includes('monkeybaa.example'));
-    has('and the Monkey Baa account is never even asked', !asked.includes('mb'));
-    has('it says which profile it looked in', text.includes('NCTI'));
+    // The thing Kevin asked for: in NCTI, somebody he only ever wrote to from Monkey Baa still comes back.
+    const { text } = await lookup({ a: { name: 'Eva', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book });
+    has('a name asked for in NCTI still comes back from the one book', text.includes('eva@monkeybaa.example'));
+    has('naming a profile does not hide anybody', !/Nobody he writes to/.test(text));
   }
   {
-    const { text, asked } = await lookup({ a: { name: 'Eva', profile: 'Monkey Baa' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('asked for in Monkey Baa, she is found', text.includes('eva@monkeybaa.example'));
+    const { text } = await lookup({ a: { name: 'Eva', profile: 'Monkey Baa' }, profiles: [MB, NC], accounts: ACCS, book });
+    has('asked for in her own profile she is found too', text.includes('eva@monkeybaa.example'));
     has('his own book is listed before anything Microsoft knows', text.indexOf('eva@monkeybaa.example') === text.indexOf('<') + 1);
-    has('and only that profile\u2019s account is topped up from', asked.join(',') === 'mb');
   }
   {
-    // A profile named loosely still resolves: Claude says "Monkey Baa Theatre Company", he calls it "Monkey Baa".
-    const { text } = await lookup({ a: { name: 'Eva', profile: 'monkey baa theatre company' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('a longer version of a profile name still finds it', text.includes('eva@monkeybaa.example'));
+    const { text } = await lookup({ a: { name: 'Eva' }, profiles: [MB, NC], accounts: ACCS, book });
+    has('with no profile named at all she is found', text.includes('eva@monkeybaa.example'));
+    has('no address is labelled with a profile', !text.includes('Monkey Baa'));
+    has('and Claude is not told to name a profile next time', !/Pass profile next time/.test(text));
   }
   {
     const { text } = await lookup({ a: { name: 'Eva', profile: 'Acme Widgets' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('a profile he does not have is said so, not guessed at', /no profile called/.test(text) && !text.includes('eva@'));
+    has('a profile he does not have is not a refusal any more', text.includes('eva@monkeybaa.example'));
   }
   {
-    // No profile named: it still answers, because a wrong profile beats no answer, but it says where each came from.
-    const { text } = await lookup({ a: { name: 'Eva' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('with no profile named it still answers', text.includes('eva@monkeybaa.example'));
-    has('each address is labelled with the profile it is from', text.includes('\u2014 Monkey Baa'));
-    has('and Claude is told to name the profile next time', /Pass profile next time/.test(text));
-  }
-  {
-    const { text } = await lookup({ a: { name: 'Eva', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('a profile that was named is not told to name one', !/Pass profile next time/.test(text));
+    // A profile named loosely still resolves, which only matters for which mailbox is asked first.
+    const { asked } = await lookup({ a: { name: 'Zed', profile: 'monkey baa theatre company' }, profiles: [MB, NC], accounts: ACCS, book,
+      graph: () => ({ ok: false }) });
+    has('a longer version of a profile name still resolves', asked[0] === 'mb');
   }
   {
     const { text, asked } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book,
       graph: () => ({ ok: true, data: { value: [{ displayName: 'Zed Ncti', scoredEmailAddresses: [{ address: 'zed@ncti.example' }] }] } }) });
     has('an empty book falls through to Microsoft', text.includes('zed@ncti.example'));
-    has('but only that profile\u2019s account is asked', asked.join(',') === 'nc');
+    has('and the named profile\u2019s mailbox is the one asked first', asked[0] === 'nc');
+  }
+  {
+    // Nobody in the book, nobody in the named profile's mailbox: the others are still asked.
+    const { asked } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book,
+      graph: () => ({ ok: false }) });
+    has('the other organisations are asked after, not skipped', asked.includes('nc') && asked.includes('mb'));
+  }
+  {
+    const accs = ACCS.concat([{ id: 'loose', profiles: [] }]);
+    const { asked } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: accs, book,
+      graph: () => ({ ok: false }) });
+    has('an account in no profile is asked as well', asked.includes('loose'));
+  }
+  {
+    const { asked } = await lookup({ a: { name: 'Zed' }, profiles: [MB, NC], accounts: ACCS, book,
+      graph: () => ({ ok: false }) });
+    has('with no profile named every account is asked', asked.includes('mb') && asked.includes('nc'));
+  }
+  {
+    const { asked } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book,
+      graph: () => ({ ok: false }) });
+    has('no mailbox is asked twice', asked.length === new Set(asked).size);
   }
   {
     const { text } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book });
-    has('nobody anywhere is said plainly, naming the profile', /Nobody he writes to in NCTI/.test(text));
+    has('nobody anywhere is said plainly, without blaming a profile', /Nobody he writes to matches/.test(text) && !/in NCTI/.test(text));
   }
   {
     const { text } = await lookup({ a: { name: '' }, profiles: [MB, NC], accounts: ACCS, book });
     has('no name at all is refused', /No name was given/.test(text));
     const none = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, accs: [], book });
     has('no account signed in at all is said plainly', /No mail account is connected/.test(none.text));
-  }
-  {
-    // An account he has not sorted into any profile is still his, so it answers when no profile was named.
-    const accs = ACCS.concat([{ id: 'loose', profiles: [] }]);
-    const { asked } = await lookup({ a: { name: 'Zed' }, profiles: [MB, NC], accounts: accs, book,
-      graph: () => ({ ok: false }) });
-    has('an unsorted account is asked when no profile was named', asked.includes('loose'));
-  }
-  {
-    const accs = ACCS.concat([{ id: 'loose', profiles: [] }]);
-    const { asked } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: accs, book,
-      graph: () => ({ ok: false }) });
-    has('an unsorted account is not asked when a profile was named', !asked.includes('loose'));
   }
   {
     const { text } = await lookup({ a: { name: 'Zed', profile: 'NCTI' }, profiles: [MB, NC], accounts: ACCS, book,
@@ -156,17 +168,34 @@ const book = {
       ] } }) });
     has('the same address twice is listed once', text.split('ncti.example').length - 1 === 1);
   }
+  {
+    const many = [
+      { name: 'Ann One', address: 'a@x.example', mine: true },
+      { name: 'Ann Two', address: 'b@x.example', mine: true },
+      { name: 'Ann Three', address: 'c@x.example', mine: true },
+      { name: 'Ann Four', address: 'd@x.example', mine: true },
+    ];
+    const { text } = await lookup({ a: { name: 'Ann' }, profiles: [MB, NC], accounts: ACCS, book: many });
+    has('never more than three come back', text.split('x.example').length - 1 === 3);
+    has('and he is asked which one when there is a choice', /ask him/.test(text));
+  }
+  {
+    const one = [{ name: 'Solo Person', address: 'solo@x.example', mine: true }];
+    const { text } = await lookup({ a: { name: 'Solo' }, profiles: [MB, NC], accounts: ACCS, book: one });
+    has('one clear answer is not padded with a question', !/ask him/.test(text));
+  }
 
   // --- the wiring, read out of the source -----------------------------------------------------------------------
   has('planAccs takes a profile', /const planAccs = pid => \(mailUi\.accounts \|\| \[\]\)\.filter\(a => !a\.needsSignIn && !a\.shared && \(!pid \|\| mailProf\(a\.id\)\.includes\(pid\)\)\)/.test(src));
   has('finding an entry by name tries this profile first', /const here = planAccs\(state\.profileId\), rest = planAccs\(\)\.filter\(a => !here\.includes\(a\)\)/.test(src));
   has('and only falls back to the rest when nothing was found', /for \(const a of here\) await ask\(a\);\n\s*if \(!hits\.length\) for \(const a of rest\) await ask\(a\);/.test(src));
-  has('the book can be read for a profile other than the one on screen', /function mailPeopleFind\(q, top = 6, pid\)/.test(src));
+  has('the book is no longer read for one profile', /function mailPeopleFind\(q, top = 6\)/.test(src));
+  has('and lookup_address reads the whole of it', /for \(const z of mailPeopleFind\(name, 3\)\) add\(z\.name, z\.address\);/.test(src));
+  has('no answer carries an em dash', !/\u2014/.test(cut("      const name = String(a.name || '').trim().slice(0, 120);", "    if (q.kind === 'find_free_time')")));
 
   const ts = fs.readFileSync(path.join(__dirname, '..', 'connector', 'index.ts'), 'utf8');
-  has('the connector lets Claude name the profile', /name: "lookup_address"[\s\S]{0,900}?profile: \{ type: "string"/.test(ts));
+  has('the connector still lets Claude name the profile', /name: "lookup_address"[\s\S]{0,900}?profile: \{ type: "string"/.test(ts));
   has('and passes it on to the Mac', /const pf = String\(a\.profile \|\| ""\)\.trim\(\)\.slice\(0, 80\); if \(pf\) args\.profile = pf;/.test(ts));
-  has('and the guide tells Claude to pass it', /Pass \\`profile\\` as well/.test(ts));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
