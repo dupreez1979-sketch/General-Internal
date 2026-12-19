@@ -18144,7 +18144,7 @@ body { width: max-content !important; min-width: 0 !important; }
     return ps.length ? ps.slice() : ['_'];
   };
   // Which books are read: the profile you are in, or all of them under All Profiles.
-  const mailPeopleBooks = () => { const b = mailPeopleAll(); return state.profileId ? [mailPeopleOf(state.profileId)] : Object.keys(b).map(k => b[k]); };
+  const mailPeopleBooks = (pid) => { const b = mailPeopleAll(); const k = pid || state.profileId; return k ? [mailPeopleOf(k)] : Object.keys(b).map(z => b[z]); };
   const PEOPLE_ADR = /^[^@\s<>,;"]+@[^@\s<>,;".]+\.[^@\s<>,;"]+$/;
   function mailPeopleSaw(who, accId) {
     try {
@@ -18168,12 +18168,12 @@ body { width: max-content !important; min-width: 0 !important; }
   }
   // What the book has for what you have typed. Any word of a name matches, so Eva Di Cesare comes up for “eva”
   // and for “cesare”, and so does anything inside the address itself.
-  function mailPeopleFind(q, top = 6) {
+  function mailPeopleFind(q, top = 6, pid) {
     const t = String(q || '').trim().toLowerCase();
     if (t.length < 2) return [];
     const word = v => String(v || '').toLowerCase().split(/[\s.,_'@-]+/).some(w => w.startsWith(t));
     const best = new Map();
-    for (const book of mailPeopleBooks()) for (const p of book) {
+    for (const book of mailPeopleBooks(pid)) for (const p of book) {
       if (!word(p.n) && !word(p.a) && !String(p.a).includes(t)) continue;
       const was = best.get(p.a);
       if (!was || mailPeopleRank(p) > mailPeopleRank(was)) best.set(p.a, p);
@@ -19789,22 +19789,30 @@ body { width: max-content !important; min-width: 0 !important; }
   const planWhen = (v, allDay, tz) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(v || '')); if (!m) return null; if (allDay || !m[4]) return new Date(+m[1], +m[2] - 1, +m[3]); return (tz && planTz(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], String(tz))) || new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]); };
   const planDay = d => d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }), planClock = d => d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
   const planFolder = (acc, name) => { const want = String(name || '').trim().toLowerCase(); if (!want) return null; const all = mailAllFolders(acc); return (all.find(z => z.f.displayName.toLowerCase() === want) || all.find(z => z.f.displayName.toLowerCase().includes(want)) || {}).f || null; };
-  // An entry named by a chat (which does not know this app's ids) is found by its title and its day, in any account.
-  const planAccs = () => (mailUi.accounts || []).filter(a => !a.needsSignIn && !a.shared);
+  // An entry named by a chat (which does not know this app's ids) is found by its title and its day.
+  // With a profile, only that profile's accounts: Kevin keeps his organisations apart, and a meeting or a person in
+  // one must never be answered out of another. With none, every account, and whoever asks has to say so.
+  const planAccs = pid => (mailUi.accounts || []).filter(a => !a.needsSignIn && !a.shared && (!pid || mailProf(a.id).includes(pid)));
   const planFindOf = c => String(c.find || (c.do === 'remove_event' ? c.title : '') || '').trim();
   async function planFind(c) {
     if (c._hit !== undefined) return c._hit;
     const day = planWhen(c.date || c.on || c.start, true), want = planFindOf(c).toLowerCase(); c._hit = null;
     if (!day || !want) return null;
     const ymd = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, hits = [];
-    for (const a of planAccs()) {
+    // The profile you are in first. “Board Meeting” exists in more than one organisation, and the one in front of
+    // you is the one you mean. The other accounts are tried only if this profile has nothing by that name that day,
+    // so an entry Claude names is still found, and the card says which account it was found in either way.
+    const here = planAccs(state.profileId), rest = planAccs().filter(a => !here.includes(a));
+    const ask = async a => {
       let r = null; try { r = await window.navigatorApp.acctGraphAi(a.id, { path: `/me/calendarView?startDateTime=${day.toISOString()}&endDateTime=${new Date(+day + 864e5).toISOString()}&$select=id,subject,start,end,isAllDay&$top=80` }); } catch (e) { r = null; }
       for (const ev of (r && r.ok && r.data && r.data.value) || []) {
         if (ev.isAllDay && String((ev.start || {}).dateTime || '').slice(0, 10) !== ymd) continue;
         const t = String(ev.subject || '').trim().toLowerCase(), score = t === want ? 3 : t && (t.includes(want) || want.includes(t)) ? 1 : 0;
         if (score) hits.push({ kind: 'event', acc: a.id, id: ev.id, title: ev.subject || '', score, who: a.email || a.name || '' });
       }
-    }
+    };
+    for (const a of here) await ask(a);
+    if (!hits.length) for (const a of rest) await ask(a);
     hits.sort((x, y) => y.score - x.score);
     return (c._hit = hits[0] || null);
   }
@@ -19994,10 +20002,42 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     if (q.kind === 'lookup_address') {
       const name = String(a.name || '').trim().slice(0, 120); if (!name) return 'No name was given.';
-      if (!accs.length) return 'No mail account is connected in the app, so it could not look.';
+      // Kevin keeps his organisations apart, so an address is looked for in the one Claude named and nowhere else.
+      // Without a named profile this used to ask every account, which is how a Monkey Baa address came back while
+      // he was working in NCTI. It still answers, because a wrong profile beats no answer, but every address is
+      // labelled with the profile it came from and Claude is told to name the profile next time.
+      const want = String(a.profile || '').trim().toLowerCase();
+      const pro = want ? (profiles().find(x => String(x.name || '').trim().toLowerCase() === want)
+        || profiles().find(x => { const n = String(x.name || '').trim().toLowerCase(); return n && (n.includes(want) || want.includes(n)); })) : null;
+      if (want && !pro) return `He has no profile called “${String(a.profile).slice(0, 60)}”. Ask list_staff for the names of his profiles and use one of those.`;
+      const look = pro ? profiles().filter(x => x.id === pro.id) : profiles();
       const seen = new Set(), hits = [];
-      for (const A of accs.slice(0, 4)) { try { const pr = await mailApi(A.id, { path: `/me/people?$search=${encodeURIComponent('"' + name.replace(/"/g, '') + '"')}&$top=3&$select=displayName,scoredEmailAddresses` }); for (const x of (pr.ok && pr.data.value) || []) { const ad = ((x.scoredEmailAddresses || [])[0] || {}).address; if (ad && !seen.has(ad.toLowerCase())) { seen.add(ad.toLowerCase()); hits.push(`${String(x.displayName || name).replace(/[<>,]/g, ' ').trim()} <${ad}>`); } } } catch (e) { /* that account could not be asked */ } }
-      return hits.length ? `People he writes to who match “${name}”:\n` + hits.slice(0, 3).join('\n') + (hits.length > 1 ? '\nIf it is not plain which one he means, ask him.' : '') : `Nobody he writes to matches “${name}”. Give the name as it is and he will pick the address.`;
+      const add = (nm, ad, from) => { const k = String(ad).toLowerCase(); if (!ad || seen.has(k)) return; seen.add(k); hits.push({ line: `${String(nm || name).replace(/[<>,]/g, ' ').trim()} <${ad}>`, from }); };
+      for (const pf of look.slice(0, 8)) {
+        // His own book first: those are people he chose himself, in that profile.
+        for (const z of mailPeopleFind(name, 3, pf.id)) add(z.name, z.address, pf.name);
+        if (hits.length >= 3) break;
+        for (const A of planAccs(pf.id).slice(0, 2)) {
+          try { const pr = await mailApi(A.id, { path: `/me/people?$search=${encodeURIComponent('"' + name.replace(/"/g, '') + '"')}&$top=3&$select=displayName,scoredEmailAddresses` });
+            for (const x of (pr.ok && pr.data.value) || []) add(x.displayName, ((x.scoredEmailAddresses || [])[0] || {}).address, pf.name);
+          } catch (e) { /* that account could not be asked */ }
+          if (hits.length >= 3) break;
+        }
+        if (hits.length >= 3) break;
+      }
+      // An account in no profile at all is still his, so it is asked when a profile was not named.
+      if (!pro && hits.length < 3) for (const A of planAccs().filter(x => !mailProf(x.id).length).slice(0, 2)) {
+        try { const pr = await mailApi(A.id, { path: `/me/people?$search=${encodeURIComponent('"' + name.replace(/"/g, '') + '"')}&$top=3&$select=displayName,scoredEmailAddresses` });
+          for (const x of (pr.ok && pr.data.value) || []) add(x.displayName, ((x.scoredEmailAddresses || [])[0] || {}).address, '');
+        } catch (e) { /* that account could not be asked */ }
+      }
+      if (!hits.length) return !accs.length ? 'No mail account is connected in the app, so it could not look.'
+        : pro ? `Nobody he writes to in ${pro.name} matches “${name}”. Give the name as it is and he will pick the address.`
+        : `Nobody he writes to matches “${name}”. Give the name as it is and he will pick the address.`;
+      const list = hits.slice(0, 3).map(h => h.from && !pro ? `${h.line} — ${h.from}` : h.line).join('\n');
+      return (pro ? `People he writes to in ${pro.name} who match “${name}”:\n` : `People he writes to who match “${name}”, with the profile each one is from:\n`) + list
+        + (hits.length > 1 ? '\nIf it is not plain which one he means, ask him.' : '')
+        + (pro ? '' : '\nHe keeps his organisations apart. Pass profile next time so only that one is looked in.');
     }
     if (q.kind === 'find_free_time') {
       const D = /^\d{4}-\d{2}-\d{2}$/, T = /^\d{2}:\d{2}$/; if (!D.test(String(a.from)) || !D.test(String(a.to))) return 'The days were not given as YYYY-MM-DD.';

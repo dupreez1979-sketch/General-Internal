@@ -149,7 +149,10 @@ const ASK_TOOLS = [{
   name: "lookup_address",
   title: "Find a person's email address",
   description: "Ask the user's Mac for the email address of someone he writes to, by name. Use this before handing over an email or meeting when you have only a name. It returns up to three matches from the people he corresponds with. If nothing comes back, give the name as it is and he will pick the address.",
-  inputSchema: { type: "object", properties: { name: { type: "string", description: "The person's name, as he said it" } }, required: ["name"] },
+  inputSchema: { type: "object", properties: {
+    name: { type: "string", description: "The person's name, as he said it" },
+    profile: { type: "string", description: "Which of his organisations to look in, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). He works across several and keeps them apart, so the same name can be a different person in each. Give it whenever you know, which is almost always. Without it every organisation is searched and each address comes back labelled with the one it is from." },
+  }, required: ["name"] },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }, {
   name: "find_free_time",
@@ -400,7 +403,8 @@ His app has a Design Studio: finished designs he has chosen to keep (presentatio
 Three tools ask the app on his Mac one narrow thing each. They are quick, and they give you only what you asked for.
 
 - \`lookup_address\`: the email address of someone he writes to, from a name. Use it before handing over an email or
-  a meeting when you have only a name. If nothing comes back, give the name and he picks the address.
+  a meeting when you have only a name. Pass \`profile\` as well: he keeps his organisations apart, and the same name
+  can be a different person in each. If nothing comes back, give the name and he picks the address.
 - \`find_free_time\`: when he is free between two days, across all his calendars. It gives free stretches only. Use it
   before you propose a meeting time, and offer two or three of the times it returns.
 - \`list_staff\`: his staff in each profile and what each does. Use it to name the right person for an action.
@@ -534,7 +538,11 @@ async function mcp(req: Request, secret: string) {
       if (ASK_TOOLS.some(t => t.name === p.name)) {
         if (!answers) return ok({ content: [{ type: "text", text: "He has turned off questions to his Mac. Carry on without it." }], isError: true });
         const args: Record<string, unknown> = {};
-        if (p.name === "lookup_address") { args.name = String(a.name || "").trim().slice(0, 120); if (!args.name) return ok({ content: [{ type: "text", text: "Give the person's name." }], isError: true }); }
+        if (p.name === "lookup_address") {
+          args.name = String(a.name || "").trim().slice(0, 120);
+          if (!args.name) return ok({ content: [{ type: "text", text: "Give the person's name." }], isError: true });
+          const pf = String(a.profile || "").trim().slice(0, 80); if (pf) args.profile = pf;
+        }
         if (p.name === "find_free_time") {
           const D = /^\d{4}-\d{2}-\d{2}$/, T = /^\d{2}:\d{2}$/;
           if (!D.test(String(a.from)) || !D.test(String(a.to))) return ok({ content: [{ type: "text", text: "Give from and to as YYYY-MM-DD." }], isError: true });
