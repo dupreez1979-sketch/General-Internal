@@ -1,57 +1,70 @@
-# Monkey Baa Next Steps: board storyboard
+# General-Internal
 
-A scrollable, animated visual story for the November 2026 board meeting. Lives in `board-storyboard/`. Content notes are in `board-storyboard/CONTENT-NOTES.md`.
+Kevin du Preez's own repository. Three projects live here, each with its own CLAUDE.md:
 
-## The golden rule: one idea per screen
+| Folder | What it is | Read |
+|---|---|---|
+| `claude-navigator/` | Claude Navigator, a Mac app (Electron) | `claude-navigator/CLAUDE.md` |
+| `claude-navigator-phone/` | Chief of Staff, an iPhone app (Swift) | `claude-navigator-phone/CLAUDE.md` |
+| `board-storyboard/` | Monkey Baa board storyboard, a single HTML page | `board-storyboard/CLAUDE.md` |
 
-This overrides everything else. Every screen communicates exactly one simple idea, visually.
+Kevin works on a MacBook Air (M4) and an iPhone. He works across several organisations and keeps them apart.
 
-- One idea. If a screen needs two points, it is two screens.
-- One short line of text at most (a statement, not a heading plus subheading plus body). Often a single number or a few words.
-- The visual carries the meaning. Text supports it, never the other way round.
-- No stacked headings, no eyebrow + title + lede + cards pattern, no grids of text boxes, no bullet lists.
-- No information overload. When in doubt, cut. Then cut again.
-- Generous empty space. The idea sits alone in the middle of the screen.
-- Test: could a board member grasp the screen in three seconds without reading anything else? If not, simplify or split it.
+Everything below applies everywhere in this repository.
 
-## Story structure: zoom out, zoom in, zoom out
+## Never send an email
 
-Big picture first, then one small story at a time, then back to the big picture.
+He presses send. Always. Draft it, save it, hand it to him, but never send, reply or forward, and never schedule a send. This is a fail-safe, not a preference: the mail-sending tools are denied in `.claude/settings.json` so that a mistake cannot send anything.
 
-1. **Overview.** Each chapter opens on a single visual of the whole (e.g. the full new org chart).
-2. **Zoom in.** The camera moves into one part of that visual and tells one small story (e.g. AD and ED merging into the AD & CEO role). Each step of that small story is its own screen.
-3. **Zoom out.** Return to the overview with that part now resolved or highlighted, so the viewer sees where it fits.
-4. **Next part.** Zoom into the next part. Repeat.
-5. **Close the chapter** on the complete overview, all parts now explained.
+The same goes for anything that reaches other people or cannot be undone:
 
-The overview visual is the common thread: it should visibly accumulate understanding as each part is covered.
+- Never invite or notify anyone else.
+- Never set mail to forward, and never add a mail rule that moves or forwards.
+- Never delete anything permanently.
+- Creating things in his own calendar is fine. Reads need no approval.
 
-## Chapters (from early notes)
+The one exception lives in the app, not here: a Chief of Staff routine may email him through Resend, from a per-profile assistant address, and only ever to himself.
 
-Background, People model, Business model, Artistic model, Financial model, NCTI model, New strategy.
+## Secrets
 
-## Design system: Monkey Baa Brand Overview
+Certificates, passwords, tokens, API keys, the connector's private address and the APNs `.p8` go in exactly three places: GitHub Secrets, Supabase Edge Function secrets, or the app on the device. Never in chat, never in a file in this repository, never in a commit message.
 
-Source: `Monkey_Baa_brand_overview (1).pdf` in Kevin's Google Drive (2022). Always use it. The colours are defined as `--mb-*` CSS variables in `board-storyboard/index.html`.
+Not secrets, and fine to write down: the Microsoft client ID, the Apple Team ID, the Apple Key ID.
 
-- **Neutrals:** Neutral 1 #F0DBD3, Neutral 2 #EFCEBE, Neutral 3 #CE9788, Grey 1 #CBD1D5, Grey 2 #949695
-- **Darks:** Dark Teal #1B5A68, Dark Red #99351E, Dark Green #328276, Gold #B36E24
-- **Brights:** Magenta #FF4C80, Yellow #ECEB00, Pink #FF92B1, Orange #FF7552, Green #6FC483
-- **Contrast:** black and white
-- The palette flexes; no single corporate colour. Each chapter opener takes its own brand colour.
-- **Text:** black text wherever possible. White only where contrast needs it.
-- **Type:** Gellix (Bold, SemiBold, Medium) with Sebenta Regular. Gellix at large scale with tight kerning and tight leading. The file loads Outfit as a web stand-in until Gellix font files are supplied.
-- **Logo:** always black, never reversed out.
-- **Shapes:** for an adult audience like the Board, use the brand shapes rather than the characters.
+This repository is public. So also: no licensed fonts, no brand artwork or logos, not his phone number, and do not hard-code his email addresses.
+
+## Releases only on "publish"
+
+Commit and push freely. Never cut a release until he says **publish**. The steps are in each app's own CLAUDE.md.
 
 ## Writing style
 
-- Never use em-dashes.
-- Plain, direct language. Short sentences. No jargon unless the board already uses it.
+- **Never use em dashes.** Not in code comments, commit messages, documentation, UI copy or chat.
 - Australian English spelling.
+- Plain, direct language. Short sentences. No jargon he does not already use.
+- His words for things, in the apps and in conversation: **profile** (never "company"), **Company folders**, **Meeting**, **Write It**.
 
-## Navigation
+## Git
 
-- Chapter tabs across the top, showing where the viewer is and what they have seen.
-- Works as one continuous scroll, and also by jumping between chapters.
-- Single self-contained HTML file so it can be emailed or hosted.
+Work on the branch `claude/custom-ui-folder-nav-1vuehx`. Push there, nowhere else, without being asked.
+
+End every commit message with:
+
+```
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01JXcJrC16fYeevKbogeBCP6
+```
+
+No pull requests unless he asks for one. A stop hook requires the work to be committed and pushed before a turn ends, so commit as you go.
+
+## GitHub
+
+`gh api` REST only. GraphQL is refused here, so `gh pr`, `gh issue`, `gh repo view` and the other porcelain commands all fail. The `mcp__github__` tools are unavailable except for watching a PR.
+
+## Anthropic API in the apps
+
+Paid API, his own key. Mac uses Haiku 5.5 (`claude-haiku-5-5`) for fast work and Sonnet 5.5 (`claude-sonnet-5-5`) for the rest. The phone uses Haiku only. ElevenLabs is not used.
+
+## Querying logs
+
+Never select `event_message`, or an unmasked `request.url`, from `function_edge_logs`. Those fields carry the connector's private address.
