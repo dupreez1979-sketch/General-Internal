@@ -9640,22 +9640,75 @@
     }
     return 'none';
   })()`;
+  // ----- Finding the Instructions box in Claude -----
+  // By what the box is called, never by being the first box on the page. Taking the first text box in the dialog was a
+  // real bug: on a dialog that has another box before it (a description, a search) the instructions went into that one,
+  // Save was pressed, and the app recorded them as in while the Instructions box was still empty. A box is used only
+  // when its own label, or the heading just above it, says instructions, or when it is the only box in the dialog and
+  // its label does not name something else. When no box answers to that, nothing is typed into any box at all.
+  const INSTR_FIND = `
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const vis = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+    const txt = e => ((e && (e.innerText || e.textContent)) || '').replace(/\\s+/g, ' ').trim();
+    const WANT = /instruction/i;
+    const OTHER = /(name your|describe|goal|title|search|reply|message|chat|how can i help|what are you (working|trying))/i;
+    const own = el => {
+      const bits = [el.getAttribute('aria-label') || '', el.getAttribute('placeholder') || '', el.getAttribute('data-testid') || ''];
+      const by = el.getAttribute('aria-labelledby');
+      if (by) for (const id of by.split(/\\s+/)) { const n = document.getElementById(id); if (n) bits.push(txt(n)); }
+      if (el.id) { try { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) bits.push(txt(l)); } catch (e) { /* an id the selector cannot take */ } }
+      const w = el.closest('label'); if (w) bits.push(txt(w));
+      return bits.join(' ').replace(/\\s+/g, ' ').trim();
+    };
+    const near = el => {
+      let p = el;
+      for (let i = 0; i < 4 && p; i++) {
+        p = p.parentElement; if (!p) break;
+        const out = [];
+        for (const h of p.querySelectorAll('label, h1, h2, h3, h4, [role="heading"]')) { if (h.contains(el)) continue; const t = txt(h); if (t && t.length < 80) out.push(t); }
+        if (out.length) return out.join(' ');
+      }
+      return '';
+    };
+    const boxes = root => [...root.querySelectorAll('textarea, [contenteditable="true"]')].filter(vis);
+    const findBox = () => {
+      const d = document.querySelector('[role="dialog"]');
+      const inD = d ? boxes(d) : [], all = boxes(document);
+      for (const list of (inD.length ? [inD, all] : [all])) {
+        for (const el of list) if (WANT.test(own(el))) return { el: el, why: 'label' };
+        for (const el of list) if (!OTHER.test(own(el)) && WANT.test(near(el))) return { el: el, why: 'heading' };
+      }
+      if (inD.length === 1 && !OTHER.test(own(inD[0]))) return { el: inD[0], why: 'only' };
+      return null;
+    };
+    const openBox = () => {
+      const b = [...document.querySelectorAll('button, [role="button"]')].find(e => { const t = (txt(e) + ' ' + (e.getAttribute('aria-label') || '')).replace(/\\s+/g, ' ').trim(); return WANT.test(t) && t.length < 60; });
+      if (b) { b.click(); return true; }
+      return false;
+    };
+    const read = el => el.tagName === 'TEXTAREA' ? el.value : el.innerText;
+    const same = (a, b) => String(a).replace(/\\s+/g, ' ').trim() === String(b).replace(/\\s+/g, ' ').trim();
+    const shut = () => {
+      const d = document.querySelector('[role="dialog"]');
+      const b = d && [...d.querySelectorAll('button')].find(e => /^(cancel|close)/i.test(txt(e)));
+      if (b) b.click(); else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    };
+  `;
   // The instructions go into the project's Instructions box in Claude. What is already there is replaced, not added to:
   // every paragraph this app wrote before (its role, skills, outputs, connector and company-files lines, in any
   // earlier wording) gives way to the new set. Anything you typed in there yourself is kept, underneath.
+  // 'nobox' means the Instructions box was never found, so nothing was typed into any other box.
   const FILL_INSTRUCTIONS = text => `(async () => {
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const label = e => ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '')).replace(/\\s+/g, ' ').trim();
+    ${INSTR_FIND}
     const want = ${JSON.stringify(text)};
     const OURS = /^(You are |Your role:|Your skills:|You lead the |Use my Granola|Point out when something already exists|The company folders hold outputs|Before answering, read |When a piece of work is finished|Anything that makes or changes something of mine|To put anything in my calendar|Company files:)/;
     const merged = have => { const mine = String(have || '').split(/\\n\\s*\\n/).map(x => x.trim()).filter(Boolean).filter(x => !OURS.test(x) && !want.includes(x)); return mine.length ? want + '\\n\\n' + mine.join('\\n\\n') : want; };
-    const same = (a, b) => String(a).replace(/\\s+/g, ' ').trim() === String(b).replace(/\\s+/g, ' ').trim();
-    let clicked = false;
+    let opened = false;
     for (let i = 0; i < 48; i++) {
-      const box = document.querySelector('[role="dialog"] textarea') || document.querySelector('[role="dialog"] [contenteditable="true"]');
-      if (box) {
-        const isTa = box.tagName === 'TEXTAREA', have = isTa ? box.value : box.innerText, next = merged(have);
-        if (same(have, next)) { box.focus(); return 'same'; }
+      const hit = findBox();
+      if (hit) {
+        const box = hit.el, isTa = box.tagName === 'TEXTAREA', next = merged(read(box));
+        if (same(read(box), next)) { box.focus(); return 'same'; }
         box.focus();
         if (isTa) {
           Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, next);
@@ -9668,31 +9721,51 @@
         await sleep(150);
         return same(box.innerText, next) ? 'filled' : 'none';
       }
-      if (!clicked) {
-        const b = [...document.querySelectorAll('button, [role="button"]')].find(e => /instructions/i.test(label(e)) && label(e).length < 60);
-        if (b) { b.click(); clicked = true; }
-      }
+      if (!opened) opened = openBox();
       await sleep(250);
     }
-    return 'none';
+    return 'nobox';
   })()`;
   // (said in plain words when it has worked, when there was nothing to change, and when it could not be done)
   function cosFill(script, tries = 8, said) {
-    const end = r => { if (said) said(r); };
-    viewExec(script).then(r => { if (r === 'filled' || r === 'same' || r === 'name only') return end(r); if (tries > 1) setTimeout(() => cosFill(script, tries - 1, said), 1500); else end('none'); })
+    const end = r => { if (said) said(r || 'none'); };
+    viewExec(script).then(r => { if (r === 'filled' || r === 'same' || r === 'name only') return end(r); if (tries > 1) setTimeout(() => cosFill(script, tries - 1, said), 1500); else end(r); })
       .catch(() => { if (tries > 1) setTimeout(() => cosFill(script, tries - 1, said), 1500); else end('none'); });
   }
-  // Presses Save in that same box, and waits for Claude to close it (which is how it says the save took).
-  const SAVE_INSTRUCTIONS = `(async () => {
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // Presses Save in that same box, waits for Claude to close it, then opens it again and reads what is really in there.
+  // Pressing Save is not proof, so only 'saved' means the instructions are in the project.
+  //   saved     Save was pressed, the box closed, and the instructions were there when it was opened again.
+  //   notsaved  It was read back and the instructions are not in it.
+  //   unchecked Save was pressed but it could not be read back, so nothing is claimed either way.
+  //   none      Save could not be pressed at all.
+  const SAVE_INSTRUCTIONS = text => `(async () => {
+    ${INSTR_FIND}
+    const want = ${JSON.stringify(text)};
+    const held = have => { const h = String(have || '').replace(/\\s+/g, ' ').trim(), w = String(want).replace(/\\s+/g, ' ').trim(); return !!h && !!w && h.includes(w); };
     let clicked = false;
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 48 && !clicked; i++) {
       const d = document.querySelector('[role="dialog"]');
-      if (!d) return clicked ? 'saved' : 'none';
-      if (!clicked) { const b = [...d.querySelectorAll('button')].find(e => /^save/i.test((e.innerText || '').trim())); if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { b.click(); clicked = true; } }
+      if (!d) break;
+      const b = [...d.querySelectorAll('button')].find(e => /^save/i.test(txt(e)));
+      if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { b.click(); clicked = true; break; }
       await sleep(250);
     }
-    return 'none';
+    if (!clicked) return 'none';
+    // Claude shuts the box once it has saved. If it stays open, nothing was saved and nothing is claimed.
+    let open = true;
+    for (let i = 0; i < 40; i++) { if (!document.querySelector('[role="dialog"]')) { open = false; break; } await sleep(250); }
+    if (open) return 'unchecked';
+    await sleep(600);
+    let seen = null;
+    for (let i = 0; i < 48; i++) {
+      const hit = findBox();
+      if (hit) { seen = read(hit.el); break; }
+      if (i === 0 || i === 16) openBox();
+      await sleep(250);
+    }
+    shut();
+    if (seen === null) return 'unchecked';
+    return held(seen) ? 'saved' : 'notsaved';
   })()`;
   // One staff member's instructions, put into their Claude Project and saved there, with nothing for you to copy or
   // press. It is done in the Claude pane in front of you, after you asked for it. Resolves 'saved', 'same' (they were
@@ -9703,11 +9776,17 @@
       cosUi.page = n.id; cosUi.adding = true; cosUi.claudeShut = false; cosUi.srcFrom = 'claude'; renderCos();
       go({ kind: 'page', url: n.claudeProject.url });
       const mark = () => cosChange(() => { n.instructionsAt = Date.now(); n.instructionsSkills = staffSkillSig(n); }, null);
-      cosFill(FILL_INSTRUCTIONS(cosProjectInstructions(n)), 8, async r => {
+      // Marked as done only when the instructions were read back out of the project. Anything else leaves it open and
+      // says which way it fell short, so a staff member is never recorded as set up on a project with an empty box.
+      const want = cosProjectInstructions(n);
+      cosFill(FILL_INSTRUCTIONS(want), 8, async r => {
         if (r === 'same') { mark(); viewExec(`(() => { const d = document.querySelector('[role="dialog"]'); const b = d && [...d.querySelectorAll('button')].find(e => /^cancel/i.test((e.innerText || '').trim())); if (b) b.click(); })()`).catch(() => {}); if (!quiet) toast(`${n.name}’s instructions in Claude were already the latest.`); return done('same'); }
+        if (r === 'nobox') { if (!quiet) toast(`The Instructions box could not be found in Claude, so nothing was typed in for ${n.name}. Copy the instructions from here, paste them into the project’s Instructions, then press “I’ve Saved Them”.`); return done('failed'); }
         if (r !== 'filled') { if (!quiet) toast(`${n.name}’s instructions could not be put into Claude’s box. Copy them from here and paste over what is there.`); return done('failed'); }
-        let sv = 'none'; try { sv = await viewExec(SAVE_INSTRUCTIONS); } catch (e) { sv = 'none'; }
-        if (sv === 'saved') { mark(); if (!quiet) toast(`${n.name}’s instructions are saved in their Claude Project.`, true); return done('saved'); }
+        let sv = 'none'; try { sv = await viewExec(SAVE_INSTRUCTIONS(want)); } catch (e) { sv = 'none'; }
+        if (sv === 'saved') { mark(); if (!quiet) toast(`${n.name}’s instructions are saved in their Claude Project, and were read back out of it.`, true); return done('saved'); }
+        if (sv === 'notsaved') { if (!quiet) toast(`${n.name}’s instructions did not stay in their project: the box was empty or different when it was read back. Paste them in yourself, click Save in Claude, then press “I’ve Saved Them”.`); return done('failed'); }
+        if (sv === 'unchecked') { if (!quiet) toast(`Save was pressed for ${n.name}, but their instructions could not be read back, so they are not marked as done. Check the project’s Instructions in Claude, then press “I’ve Saved Them”.`); return done('failed'); }
         if (!quiet) toast(`${n.name}’s new instructions are in the box in Claude, but Save could not be pressed for you. Click Save there, then “I’ve Saved Them” here.`);
         done('failed');
       });
