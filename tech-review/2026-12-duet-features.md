@@ -58,21 +58,36 @@ names no account and lists the three aliases back, and naming NCTI or Monkey Baa
 So Composio is load-bearing for any Duet plan, and it is also the one place your never-send rule has a hole.
 Those two facts are now tied together.
 
-### 3. Nothing can message into Duet.
+### 3. A project can message into Duet. Nothing else is known to.
 
-Every documented path runs outward. Duet can start a Claude Code session, post an update in a project, message a
-project or a task. A project can message another project and get a reply back. **No project, session, scheduled
-task or outside app has any documented way to put something into Duet so it appears for you.**
+**Corrected on 27 December 2026 by Kevin's own test, which overturned what this section first said.** The
+documentation says nothing can message into Duet, and that is still true of the documentation. The product does
+more.
 
-Anthropic confirms the gap in the present tense: "We're also working to add the ability to email and message
-Claude Duet on more of the platforms you use."
+What the test showed, on one new-type project, "Monkey Baa, Staff, Technology Officer":
 
-There is also no Duet API, no webhook and no URL scheme. The only programmatic surface is the Compliance API,
-which is Enterprise, beta, read only, after the fact, and explicitly leaves out memory and most tool results.
+- Duet messaged the project and the project answered, with no approval card needed on Duet's side.
+- **The reply came back into the Duet chat**, about 11 seconds later. That was the open question this review
+  said only Kevin could answer. The answer is yes.
+- **The project then messaged Duet first**, unprompted, and it started a turn there. Kevin was shown the text on
+  a card and allowed it. The project reports that the Duet chat is listed as "Claude (Duet)" when it looks for
+  his other projects, so Duet is an addressable target and not only a sender.
+- The project's message reaches Duet itself rather than appearing straight in the chat Kevin reads. He sees it
+  when Duet posts about it.
 
-So the thing you asked about first, integrating Duet into a Chief of Staff app, cannot be built. The traffic only
-goes the other way: Duet calls our connector's tools, which it can already see and list. That is enough for the
-shape that works, but it means the app can never tap Duet on the shoulder.
+So Duet is a two-way participant with new-type projects. Classic projects can be read from Duet but still cannot
+be messaged.
+
+Still unknown, because it was not tested: an API, a webhook, a scheduled task, or an outside app such as the
+Chief of Staff connector messaging Duet. There is still no Duet API, no webhook and no URL scheme, and the only
+programmatic surface is the Compliance API, which is Enterprise, beta and read only. Anthropic still says in the
+present tense: "We're also working to add the ability to email and message Claude Duet on more of the platforms
+you use."
+
+**This opens a route that looked closed.** The app cannot call Duet. A project can. A project also keeps its own
+scheduled tasks running, and a project can call our connector's tools. So a project could be the relay: its
+scheduled task reads what is waiting in the app, then messages Duet. That is a design worth testing, not a thing
+known to work. Nobody has tried it.
 
 ---
 
@@ -142,16 +157,17 @@ Three things make it real, in order:
 
 1. **Decide the Composio question.** It is now the keystone, not a loose end. It is the only thing that holds
    three mailboxes, and it is the one place a send can get out without the app. Those cannot both stay true.
-2. **Upgrade one staff project and test the reply.** Ask Duet to put a question to it and see whether the answer
-   comes back into Duet. Nobody has documented it. Read the addendum in `2026-12.md` first: every staff link in
-   the app would break silently on a bulk upgrade, and deleting an original permanently deletes its chats.
+2. **Done on 27 December.** One staff project was upgraded and messaging works both ways. Before any bulk
+   upgrade, read the addendum in `2026-12.md` first: every staff link in the app would break silently, and
+   deleting an original permanently deletes its chats.
 3. **Then let the phone app go.** The research supports your instinct. Duet's iPhone app does the proactive work
    ours was meant to do, with push notifications and voice, and keeps going when the phone is shut. Ours cannot
    catch that. Nothing is lost that the Mac app does not already hold.
 
 ## What only you can check
 
-1. In Duet, ask it to put a question to a staff project, and see whether the reply comes back to you in Duet.
+1. Whether a project's own scheduled task can read the app through our connector and then message Duet. That is
+   now the only known candidate for an inbound route, and nobody has tried it.
 2. In Duet, does it see the Composio connector, and does it refuse an Outlook action with no account named?
 3. In Composio's dashboard, can a connection be held to read-only actions?
 4. Settings, **Is The Skin Working** and **How Claude's Page Is Styled**, neither checked this month.
