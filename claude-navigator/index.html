@@ -1964,6 +1964,7 @@
   dialog.instr-dlg .ic-h { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: var(--sp-3) 0 var(--sp-1); }
   dialog.instr-dlg .ic-r { display: flex; align-items: center; gap: var(--sp-2h); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
   dialog.instr-dlg .ic-r > div { flex: 1; min-width: 0; } dialog.instr-dlg .ic-r b { display: block; font-size: var(--fs-body); } dialog.instr-dlg .ic-r div span { display: block; font-size: var(--fs-caption); color: var(--muted); }
+  dialog.instr-dlg .ic-r .ic-open { flex: none; font-size: var(--fs-caption); padding: 2px 8px; }
   dialog.instr-dlg .ic-r em { flex: none; font-style: normal; font-size: var(--fs-caption); color: var(--muted); }
   dialog.instr-dlg .ic-r .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #c0392b; } dialog.instr-dlg .ic-r.ok .dot { background: #2e9e5b; } dialog.instr-dlg .ic-r.old .dot { background: #e0a020; } dialog.instr-dlg .ic-r.gone em { color: #c0392b; font-weight: 600; }
   .pop-leaving { opacity: .55; outline: 2px dashed var(--accent); outline-offset: -2px; }
@@ -11433,7 +11434,13 @@ body { width: max-content !important; min-width: 0 !important; }
       for (const n of staff) {
         const st = cosInstrState(n, !!act && act.id === p.id); total++; if (st.k === 'ok') ok++; else if (n.claudeProject && st.k !== 'gone') behind.push({ n, p });
         const r = document.createElement('div'); r.className = 'ic-r ' + st.k; r.innerHTML = '<span class="dot"></span><div><b></b><span></span></div><em></em>';
-        r.querySelector('b').textContent = n.name || 'Staff member'; r.querySelector(':scope > div > span').textContent = st.why; r.querySelector('em').textContent = st.say;
+        r.querySelector('b').textContent = n.name || 'Staff member'; r.querySelector('em').textContent = st.say;
+        const pc = cosProjectCheck(n);
+        r.querySelector(':scope > div > span').textContent = [st.why, n.claudeProject ? `Project: ${n.claudeProject.name}` : '',
+          pc.k === 'unknown' ? `Project not checked, because ${pc.why}` : ''].filter(Boolean).join(' \u00b7 ');
+        // Getting to the project in Claude is the first move for each one, so it is on the row.
+        if (n.claudeProject && n.claudeProject.url && pc.k !== 'gone') { const o = document.createElement('button'); o.type = 'button'; o.className = 'btn ic-open'; o.textContent = 'Open'; o.title = `Open ${n.name}\u2019s project in Claude`;
+          o.addEventListener('click', () => { d.close(); setApp('claude'); go({ kind: 'page', url: n.claudeProject.url }); }); r.appendChild(o); }
         if (st.go) { const b = document.createElement('button'); b.type = 'button'; b.className = st.k === 'old' ? 'btn' : 'btn-primary'; b.textContent = st.go;
           b.addEventListener('click', () => { d.close(); if (st.k === 'gone') { if (!act || act.id !== p.id) setProfile(p.id, { quiet: true }); setTimeout(() => { try { if (currentApp !== 'cos') setApp('cos'); openNode(n); cosProjectMenu(lastMenuX || 200, lastMenuY || 200, n); } catch (e) { toast('Open ' + (n.name || 'them') + ' in Chief of Staff and use Set Up to link another project.'); } }, act && act.id === p.id ? 0 : 500); return; } if (n.claudeProject) return cosInstrPushAll([{ n, p }]); if (!act || act.id !== p.id) setProfile(p.id, { quiet: true }); setTimeout(() => { try { if (currentApp !== 'cos') setApp('cos'); cosStartSetup(n); } catch (e) { toast('Open ' + (n.name || 'them') + ' in Chief of Staff to set them up.'); } }, act && act.id === p.id ? 0 : 500); });
           r.appendChild(b); }

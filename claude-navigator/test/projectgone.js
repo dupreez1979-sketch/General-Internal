@@ -177,5 +177,18 @@ const staff = (url, over = {}) => Object.assign({
   ok(/\.cos-setup\.gone \{/.test(src), 'and the card reads as a fault rather than as something to do');
 }
 
+// ---- the list has to work as the worksheet for upgrading projects ----
+// Working through the staff one at a time means the list must say which project each row is about, must
+// not imply a check it never made, and must not offer to open a project that is not there.
+{
+  ok(/Project not checked, because \$\{pc\.why\}/.test(src),
+    'a row says when the project could not be checked, instead of letting "Up to date" imply it was');
+  ok(/n\.claudeProject \? `Project: \$\{n\.claudeProject\.name\}` : ''/.test(src),
+    'and names the project the row is about');
+  ok(/if \(n\.claudeProject && n\.claudeProject\.url && pc\.k !== 'gone'\)/.test(src),
+    'Open is offered only for a project that is actually there');
+  ok(/\.ic-open \{/.test(src), 'and it is sized as a quiet secondary button');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
