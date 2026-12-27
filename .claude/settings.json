@@ -39,7 +39,29 @@
       "mcp__Resend__reply-to-inbox-thread-email",
       "mcp__Resend__forward-inbox-thread-email",
       "mcp__Resend__send-batch-emails",
-      "mcp__Resend__send-broadcast"
+      "mcp__Resend__send-broadcast",
+      "mcp__resend__send-email",
+      "mcp__resend__send-inbox-draft",
+      "mcp__resend__send-new-inbox-email",
+      "mcp__resend__reply-to-inbox-thread-email",
+      "mcp__resend__forward-inbox-thread-email",
+      "mcp__resend__send-batch-emails",
+      "mcp__resend__send-broadcast",
+      "mcp__Zapier__gmail_send_email",
+      "mcp__Zapier__gmail_reply_to_email",
+      "mcp__Zapier__gmail_forward_email",
+      "mcp__Zapier__mailchimp_send_campaign",
+      "mcp__Zapier__mailchimp_send_sms_campaign",
+      "mcp__Zapier__twilio_send_sms",
+      "mcp__Zapier__twilio_send_whatsapp_message",
+      "mcp__Zapier__xero_send_sales_invoice_by_email",
+      "mcp__Zapier__pdf_co_send_email_with_attachment",
+      "mcp__Zapier__chatgpt_openai_write_an_email",
+      "mcp__monday_com__send-mass-emails",
+      "mcp__monday_com__create_notification",
+      "mcp__monday_com__invite_users",
+      "mcp__Xero__send_sales_invoice_by_email",
+      "mcp__Granola__share_meeting"
     ]
   },
   "hooks": {
@@ -52,6 +74,19 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-index.sh\"",
             "timeout": 60,
             "statusMessage": "Checking index.html parses"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__Composio__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/no-composio-send.sh\"",
+            "timeout": 15,
+            "statusMessage": "Checking this is not a send"
           }
         ]
       }
