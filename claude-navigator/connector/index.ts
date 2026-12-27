@@ -95,8 +95,12 @@ const TOOLS = [{
 }, {
   name: "check_outcome",
   title: "See what he did with what you handed over",
-  description: "Find out what the user did in his Chief of Staff app with things you handed over using show_for_approval: for each email, meeting, change, action and document, whether it is still waiting, was opened, done, dismissed or failed. Use it before you say that anything was sent, booked, added or changed, and when he asks what happened. It tells you only the state of each item, in the order you gave them. An email or meeting that was opened is with him to check and send: you cannot know whether he sent it.",
-  inputSchema: { type: "object", properties: { ref: { type: "string", description: "The reference show_for_approval gave you. Leave out for the most recent hand-overs." } } },
+  description: "Find out what the user did in his Chief of Staff app with things you handed over using show_for_approval: for each email, meeting, change, action and document, whether it is still waiting, was opened, done, dismissed or failed. Use it before you say that anything was sent, booked, added or changed, and when he asks what happened. Leave out the reference and set waiting_only to see everything still waiting for him. It answers even when his Mac is asleep, because it reads what he did rather than asking the Mac. It tells you the kind of each item, which organisation it was for, when it was handed over and its state, in the order you gave them, but never the subject or who it is to: those are only on his Mac, so to tell him what a particular item IS you have to ask him or open the app. An email or meeting that was opened is with him to check and send: you cannot know whether he sent it. Only the last seven days are kept.",
+  inputSchema: { type: "object", properties: {
+    ref: { type: "string", description: "The reference show_for_approval gave you. Leave out for the most recent hand-overs." },
+    waiting_only: { type: "boolean", description: "true to leave out hand-overs where nothing is still waiting. Use it when he asks what is outstanding." },
+    profile: { type: "string", description: "Only one of his organisations, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). He keeps them apart, so use it whenever his question is about one of them. Hand-overs made before this was recorded have no organisation and are left out when you ask for one." },
+  } },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }, {
   name: "act_on_item",
@@ -151,7 +155,7 @@ const ASK_TOOLS = [{
   description: "Ask the user's Mac for the email address of someone he writes to, by name. Use this before handing over an email or meeting when you have only a name. It returns up to three matches from the people he corresponds with. If nothing comes back, give the name as it is and he will pick the address.",
   inputSchema: { type: "object", properties: {
     name: { type: "string", description: "The person's name, as he said it" },
-    profile: { type: "string", description: "Which of his organisations to look in, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). He works across several and keeps them apart, so the same name can be a different person in each. Give it whenever you know, which is almost always. Without it every organisation is searched and each address comes back labelled with the one it is from." },
+    profile: { type: "string", description: "Which of his organisations you are writing for, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). It does not narrow the answer: he writes to the same people from more than one organisation, so a name he has used before comes back whatever you ask from. All it does is decide which mailbox is asked first when he has no address of his own for that person. Give it when you know it." },
   }, required: ["name"] },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }, {
@@ -408,6 +412,9 @@ Three tools ask the app on his Mac one narrow thing each. They are quick, and th
 - \`find_free_time\`: when he is free between two days, across all his calendars. It gives free stretches only. Use it
   before you propose a meeting time, and offer two or three of the times it returns.
 - \`list_staff\`: his staff in each profile and what each does. Use it to name the right person for an action.
+- \`check_outcome\` with no reference and \`waiting_only\`: everything still waiting for him. It answers with his Mac
+  asleep, and takes a \`profile\` so you can ask about one organisation. It gives the kind, the organisation, the
+  date and the state, never the subject or the people: say what you know and do not guess the rest.
 
 If his Mac does not answer, the app is shut or the Mac is asleep. Carry on, and say what you could not check.
 
@@ -494,15 +501,29 @@ async function mcp(req: Request, secret: string) {
       // What he did with it: only the state of each item, by its place in the list. Never what the items were.
       if (p.name === "check_outcome") {
         const want = typeof a.ref === "string" && /^[0-9a-f]{10}$/.test(a.ref) ? a.ref : "";
-        const got = await (await db(`cos_outcomes?s_hash=eq.${sHash}${want ? `&ref=eq.${want}` : ""}&select=ref,state,created_at,updated_at&order=created_at.desc&limit=${want ? 1 : 5}`)).json().catch(() => []);
-        const list = Array.isArray(got) ? got : [];
-        if (!list.length) return ok({ content: [{ type: "text", text: want ? `Nothing is recorded for reference ${want}. It may be more than a week old.` : "Nothing has been handed over in the last week." }], structuredContent: { states: [] } });
+        const onlyWaiting = a.waiting_only === true;
+        const wantProf = String(a.profile || "").trim().toLowerCase();
+        const isWaiting = (o: any) => { const st = (o.state && typeof o.state === "object" ? o.state : {}) as Record<string, string[]>; return KINDS.some(k => (Array.isArray(st[k]) ? st[k] : []).includes("waiting")); };
+        const got = await (await db(`cos_outcomes?s_hash=eq.${sHash}${want ? `&ref=eq.${want}` : ""}&select=ref,state,profile,created_at,updated_at&order=created_at.desc&limit=${want ? 1 : 40}`)).json().catch(() => []);
+        let list = Array.isArray(got) ? got : [];
+        if (!want) {
+          if (wantProf) list = list.filter((o: any) => String(o.profile || "").toLowerCase() === wantProf);
+          if (onlyWaiting) list = list.filter(isWaiting);
+          list = list.slice(0, 10);
+        }
+        if (!list.length) {
+          const why = want ? `Nothing is recorded for reference ${want}. It may be more than a week old.`
+            : onlyWaiting ? `Nothing is waiting for him${wantProf ? " in " + String(a.profile).trim() : ""} from the last week. Anything older than that is not kept here.`
+            : wantProf ? `Nothing has been handed over for ${String(a.profile).trim()} in the last week. Older hand-overs, and any made before his app started recording which organisation they were for, are not counted.`
+            : "Nothing has been handed over in the last week.";
+          return ok({ content: [{ type: "text", text: why }], structuredContent: { states: [] } });
+        }
         const SAY: Record<string, string> = { waiting: "waiting in the app (he has not dealt with it)", opened: "opened for him to check and send (you cannot know whether he sent it)", done: "done", added: "added", made: "made", dismissed: "dismissed (he chose not to do it)", failed: "did not work" };
         const ONE: Record<string, string> = { emails: "Email", meetings: "Meeting", changes: "Change", actions: "Action", documents: "Document" };
         const text = list.map((o: any) => { const st = (o.state && typeof o.state === "object" ? o.state : {}) as Record<string, string[]>; const lines: string[] = [];
           for (const k of KINDS) (Array.isArray(st[k]) ? st[k] : []).forEach((v, n) => lines.push(`- ${ONE[k]} ${n + 1}: ${SAY[v] || v}`));
-          return `Reference ${o.ref}, handed over ${String(o.created_at).slice(0, 16).replace("T", " ")} UTC:\n${lines.join("\n") || "- nothing listed"}`; }).join("\n\n");
-        return ok({ content: [{ type: "text", text: text + "\n\nItems are numbered in the order you gave them. Do not say anything was sent: he sends emails and invitations himself." }], structuredContent: { states: list.map((o: any) => ({ ref: o.ref, state: o.state })) } });
+          return `Reference ${o.ref}${o.profile ? `, for ${o.profile}` : ""}, handed over ${String(o.created_at).slice(0, 16).replace("T", " ")} UTC:\n${lines.join("\n") || "- nothing listed"}`; }).join("\n\n");
+        return ok({ content: [{ type: "text", text: text + "\n\nItems are numbered in the order you gave them. You are not told what any of them says or who it is to, so describe them by their kind, organisation and date and do not guess at the contents. Do not say anything was sent: he sends emails and invitations himself." }], structuredContent: { states: list.map((o: any) => ({ ref: o.ref, profile: o.profile || "", at: o.created_at, state: o.state })) } });
       }
       // A routine reporting in. Sealed to his Mac like everything else here, and left for the app to collect.
       if (p.name === "tell_me") {
@@ -683,6 +704,8 @@ async function mcp(req: Request, secret: string) {
       }
       const ref = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
       const state: Record<string, string[]> = {}; for (const k of KINDS) { const c = Array.isArray(a[k]) ? a[k].length : 0; if (c) state[k] = Array(Math.min(c, 100)).fill("waiting"); }
+      const onProfile = names.find(x => x.toLowerCase() === String(a.for_account || "").trim().toLowerCase())
+        || (active && names.find(x => x.toLowerCase() === active.toLowerCase())) || "";
       const sealed = await seal(box[0].pub, JSON.stringify({ at: Date.now(), ref, summary: String(a.summary || "").slice(0, 300), for_account: String(a.for_account || "").slice(0, 120), emails: a.emails || [], meetings: a.meetings || [], changes: a.changes || [], actions: a.actions || [], documents: a.documents || [] }));
       // a box never holds more than a handful, and nothing older than two days; what he did is kept a week
       await db(`cos_relay?s_hash=eq.${sHash}&created_at=lt.${new Date(Date.now() - 2 * 864e5).toISOString()}`, { method: "DELETE" });
@@ -691,7 +714,7 @@ async function mcp(req: Request, secret: string) {
       if (Array.isArray(have) && have.length >= 40) return ok({ content: [{ type: "text", text: "His app has not collected the earlier ones yet. Ask him to open the Chief of Staff app on his Mac, then try again." }], isError: true });
       const r = await db("cos_relay", { method: "POST", body: JSON.stringify({ s_hash: sHash, sealed }) });
       if (!r.ok) return ok({ content: [{ type: "text", text: "It could not be handed to the app just now. Try again in a moment." }], isError: true });
-      await db("cos_outcomes", { method: "POST", body: JSON.stringify({ s_hash: sHash, ref, state }) }).catch(() => null);
+      await db("cos_outcomes", { method: "POST", body: JSON.stringify({ s_hash: sHash, ref, state, profile: onProfile || null }) }).catch(() => null);
       return ok({ content: [{ type: "text", text: `Handed to his Chief of Staff app: ${n} item${n === 1 ? "" : "s"} are waiting there for him to check and approve. Nothing has been sent, created or changed yet. Tell him briefly that it is waiting in the app (it shows within a few seconds if the app is open on his Mac). Do not also make these changes with any other tool. Reference ${ref}: use check_outcome with it to see what he did, before you say anything was done.` }], structuredContent: { ref, state, ...(ctx.edits ? { pick: { profiles: names, staff: staffBy, active, account: String(a.for_account || "") } } : {}) } });
     }
     return err(-32601, "method not found", 404);
