@@ -134,5 +134,48 @@ const staff = (url, over = {}) => Object.assign({
   ok(/projectsAt: lib\.projectsAt/.test(src), 'and that stamp is kept between launches');
 }
 
+// ---- relinking them onto the project that replaced the old one ----
+// Upgrading a project in Claude makes a new one and leaves the original, so after the old address stops
+// answering the app has to be pointed at the new project. The thing that must not be got wrong is the
+// instructions: the new project's Instructions box is empty, so a staff member who kept instructionsAt
+// would be recorded as set up on an empty box, which is the exact fault instrbox.js exists to prevent.
+{
+  const relink = cut('  function cosRelink(n, pr) {', '\n  // One More menu');
+  ok(/delete n\.instructionsAt/.test(relink), 'relinking forgets the instructions, because the new project has none');
+  ok(/cosStartSetup\(n\)/.test(relink), 'and starts the setup that writes them into it');
+
+  let said = null, started = null;
+  const fn = new Function('cosChange', 'cosStartSetup', `${relink} return cosRelink;`)(
+    (apply, msg) => { apply(); said = msg; }, (n) => { started = n; });
+
+  const n = staff('https://claude.ai/project/zzz999');
+  fn(n, { name: 'Monkey Baa \u00b7 Staff \u00b7 Dana', url: 'https://claude.ai/project/new777' });
+  eq(n.claudeProject.url, 'https://claude.ai/project/new777', 'the staff member now points at the new project');
+  eq(n.claudeProject.name, 'Monkey Baa \u00b7 Staff \u00b7 Dana', 'under its own name');
+  eq(n.instructionsAt, undefined, 'and their old instructions date is gone, not kept');
+  ok(started === n, 'their setup is started so the instructions are written in');
+  ok(/now uses/.test(said || ''), 'and it says what changed');
+  ok(!/\u2014/.test(said || ''), 'no em dashes');
+
+  // A project with no name of its own must still be linkable, not land as "undefined".
+  const n2 = staff('https://claude.ai/project/zzz999');
+  fn(n2, { url: 'https://claude.ai/project/new888' });
+  eq(n2.claudeProject.name, 'Claude project', 'a project with no name gets a plain one');
+}
+
+// ---- the wiring for the relink ----
+{
+  ok((src.match(/function cosRelink\(n, pr\)/g) || []).length === 1, 'there is one relink path, not several');
+  ok(!/n\.claudeProject = \{ name: pr\.name \|\| 'Claude project'[\s\S]{0,120}cosStartSetup\(n\); \} \}\)\)/.test(src),
+    'the old inline copy in the menu was replaced by it, so the two cannot drift');
+  ok(/const goneNow = cosProjectCheck\(n\)\.k === 'gone', goneMatch = goneNow \? cosProjectMatches\(n\) : \[\]/.test(src),
+    'the menu only suggests replacements when the project has actually gone');
+  ok(/if \(cosUi\.setupFor !== n\.id && cosProjectCheck\(n\)\.k === 'gone'\) \{/.test(src),
+    'the staff member\u2019s own page says it');
+  ok(/cosProjectCheck\(n\)\.k === 'gone'\) \{[\s\S]{0,2000}?\}\n    else if \(cosUi\.setupFor !== n\.id && \(!n\.claudeProject \|\| !n\.instructionsAt\)\)/.test(src),
+    'and says it ahead of the finish-setting-up card, which is the case that looked finished');
+  ok(/\.cos-setup\.gone \{/.test(src), 'and the card reads as a fault rather than as something to do');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
