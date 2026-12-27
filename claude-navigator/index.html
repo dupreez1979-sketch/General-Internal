@@ -2656,6 +2656,9 @@
     <div class="ppane" data-pane="mail" hidden>
       <div class="ds-note">The accounts that belong to this profile. Changes here apply straight away.</div>
       <div id="profileMailRow" hidden><div class="pmail" id="profileMail"></div></div>
+      <div class="prow asst-head"><span>Composio</span><span class="ds-note">Which mailbox this profile is, over there</span></div>
+      <label><span>Account</span><input id="profileComposio" type="text" placeholder="Monkey Baa" autocomplete="off" spellcheck="false" maxlength="80"></label>
+      <div class="prow"><span></span><div class="ds-note">Composio holds every mailbox at once and acts in none of them unless it is told which, so Claude has to name this one. Put the account's name there exactly as Composio lists it. Leave it empty if this profile has no Composio account.</div></div>
       <div class="prow asst-head"><span>Assistant email</span><label class="look-use"><input type="checkbox" id="profileAsstOn"> A routine in this profile may email me</label></div>
       <div id="profileAsstRows" hidden>
         <label><span>From</span><input id="profileAsstFrom" type="email" placeholder="assistant@example.com" autocomplete="off" spellcheck="false"></label>
@@ -20078,8 +20081,17 @@ body { width: max-content !important; min-width: 0 !important; }
     }
     if (q.kind === 'list_staff') {
       const out = [];
-      for (const p of profiles()) { const t = (cos.teams || {})[p.id]; const l = t ? (t.nodes || []).filter(n => n.kind === 'staff' && !n.chief && String(n.name || '').trim()) : []; if (l.length) out.push(`${String(p.name).trim()}:\n` + l.map(n => `- ${String(n.name).trim()}${n.role ? ': ' + String(n.role).replace(/\s+/g, ' ').slice(0, 140) : ''}`).join('\n')); }
-      return out.length ? out.join('\n\n') : 'He has no staff set up in the app yet.';
+      let anyCmp = false;
+      for (const p of profiles()) {
+        const t = (cos.teams || {})[p.id]; const l = t ? (t.nodes || []).filter(n => n.kind === 'staff' && !n.chief && String(n.name || '').trim()) : [];
+        const cmp = String(p.composio || '').trim(); if (cmp) anyCmp = true;
+        if (l.length) out.push(`${String(p.name).trim()}${cmp ? ` (Composio account: ${cmp})` : ''}:\n` + l.map(n => `- ${String(n.name).trim()}${n.role ? ': ' + String(n.role).replace(/\s+/g, ' ').slice(0, 140) : ''}`).join('\n'));
+      }
+      if (!out.length) return 'He has no staff set up in the app yet.';
+      // Composio acts in no mailbox unless it is told which, and refuses rather than guessing. Saying so here
+      // means every surface that reads list_staff before acting for a profile already has the name it needs.
+      if (anyCmp) out.push('When you use Composio for one of these profiles, name its Composio account on the call. Composio holds all of his mailboxes at once and will refuse an action that names none. Never act in one profile\u2019s mailbox for another.');
+      return out.join('\n\n');
     }
     if (q.kind === 'lookup_address') {
       const name = String(a.name || '').trim().slice(0, 120); if (!name) return 'No name was given.';
@@ -21687,7 +21699,7 @@ body { width: max-content !important; min-width: 0 !important; }
           outputs: workOutputs(x).filter(o => o.url).slice(0, 6).map(o => { const filed = outHomes(o, p).map(h => h.name); let sug = ''; if (!filed.length) { try { const b = usualPlace(n) || botBestFolder({ name: o.name }, p); sug = b ? b.id : ''; } catch (e) { /* no guess */ } } return { name: o.name, url: o.url, filed, suggest: sug }; }) })),
       };
     }
-    const doc = { v: 1, profile: { id: p.id, name: p.name, color: p.color || '' },
+    const doc = { v: 1, profile: { id: p.id, name: p.name, color: p.color || '', composio: p.composio || '' },
       nodes: t.nodes.map(n => ({ id: n.id, kind: n.kind, name: n.name, role: n.role || '', color: n.color || '', parent: n.parent || null, chief: !!n.chief, project: n.claudeProject ? { name: n.claudeProject.name || '', url: n.claudeProject.url || '' } : null })),
       work, folders: companyFolderChoices(p).slice(0, 120) };
     try { doc.me = whoIAm(p.id, true); } catch (e) { /* no memory yet */ }
@@ -23494,6 +23506,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     $('profileOk').textContent = p ? 'Save' : 'Create Profile';
     fillDesignSystems(p);
     try { mailProfileRows(p); } catch (e) { /* mail not ready */ }
+    try { $('profileComposio').value = (p && p.composio) || ''; } catch (e) { /* older markup */ }
     try { asstRows(p); } catch (e) { /* mail not ready */ }
     pf.look = p && p.look ? JSON.parse(JSON.stringify(p.look)) : null;
     pf.lookBusy = false; pf.lookError = ''; pf.lookReq = null; pf.lookPending = null;
@@ -23512,6 +23525,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     const ds = designSystemChoice();
     // A routine may email me only from here, and only to me. An address that is not an address is not kept.
     const okAddr = v => /^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(String(v || '').trim());
+    const cmp = (() => { const el = $('profileComposio'); return el ? el.value.trim().slice(0, 80) : undefined; })();
     const asst = (() => { const on = $('profileAsstOn'); if (!on) return undefined; const f = $('profileAsstFrom').value.trim(), t = $('profileAsstTo').value.trim();
       if (!on.checked) return { on: false, from: f, to: t };
       if (!okAddr(f) || !okAddr(t)) { toast('The assistant email needs a From address and one address to write to. It is switched off until both are right.'); return { on: false, from: f, to: t }; }
@@ -23524,6 +23538,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
     if (pf.editing) {
       Object.assign(pf.editing, { name, color: pf.color, tint: pf.tint });
       if (asst !== undefined) { if (asst.on || asst.from || asst.to) pf.editing.assistant = asst; else delete pf.editing.assistant; }
+      if (cmp !== undefined) { if (cmp) pf.editing.composio = cmp; else delete pf.editing.composio; }
       if (ds) pf.editing.designSystem = ds; else delete pf.editing.designSystem;
       if (ds && pf.look) pf.editing.look = pf.look; else delete pf.editing.look;
       later(pf.editing, pf.lookReq);
@@ -23534,6 +23549,7 @@ ${second ? `.ocbox.dept { background: color-mix(in srgb, var(--look-second) 9%, 
       const p = makeProfile(name, [], pf.color, $('profileGroups').checked);
       p.tint = pf.tint;
       if (asst !== undefined && (asst.on || asst.from || asst.to)) p.assistant = asst;
+      if (cmp) p.composio = cmp;
       if (ds) p.designSystem = ds;
       if (ds && pf.look) p.look = pf.look;
       later(p, pf.lookReq);
