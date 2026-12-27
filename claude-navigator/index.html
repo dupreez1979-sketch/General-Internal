@@ -1964,7 +1964,7 @@
   dialog.instr-dlg .ic-r { display: flex; align-items: center; gap: var(--sp-2h); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
   dialog.instr-dlg .ic-r > div { flex: 1; min-width: 0; } dialog.instr-dlg .ic-r b { display: block; font-size: var(--fs-body); } dialog.instr-dlg .ic-r div span { display: block; font-size: var(--fs-caption); color: var(--muted); }
   dialog.instr-dlg .ic-r em { flex: none; font-style: normal; font-size: var(--fs-caption); color: var(--muted); }
-  dialog.instr-dlg .ic-r .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #c0392b; } dialog.instr-dlg .ic-r.ok .dot { background: #2e9e5b; } dialog.instr-dlg .ic-r.old .dot { background: #e0a020; }
+  dialog.instr-dlg .ic-r .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #c0392b; } dialog.instr-dlg .ic-r.ok .dot { background: #2e9e5b; } dialog.instr-dlg .ic-r.old .dot { background: #e0a020; } dialog.instr-dlg .ic-r.gone em { color: #c0392b; font-weight: 600; }
   .pop-leaving { opacity: .55; outline: 2px dashed var(--accent); outline-offset: -2px; }
   .cos-canvas { cursor: grab; } .cos-canvas.panning, .cos-canvas.panning * { cursor: grabbing !important; user-select: none; }
   .cos-canvas [data-cid], .cos-canvas button, .cos-canvas a, .cos-canvas input { cursor: default; }
@@ -3069,7 +3069,7 @@
     return out;
   }
   const lib = (() => {
-    const base = { chats: [], projects: [], artifacts: [], code: [], design: [], scheduled: [], skills: [], pagePaths: {}, kinds: {}, related: {}, files: {}, scanned: {}, detached: [], archived: [], pageChecked: {}, scanVersion: 0, fetchedAt: 0, error: null, signedIn: true };
+    const base = { chats: [], projects: [], artifacts: [], code: [], design: [], scheduled: [], skills: [], pagePaths: {}, kinds: {}, related: {}, files: {}, scanned: {}, detached: [], archived: [], pageChecked: {}, scanVersion: 0, projectsAt: 0, fetchedAt: 0, error: null, signedIn: true };
     try {
       const x = JSON.parse(ls.get(LIB_STORE));
       if (x && typeof x === 'object') return Object.assign(base, x, { busy: false });
@@ -3078,7 +3078,7 @@
   })();
   const saveLib = () => (bumpCaches(), ls.set(LIB_STORE, JSON.stringify({
     chats: lib.chats, projects: lib.projects, artifacts: lib.artifacts, code: lib.code, design: lib.design, scheduled: lib.scheduled, skills: lib.skills, pagePaths: lib.pagePaths,
-    kinds: lib.kinds, related: lib.related, files: lib.files, scanned: lib.scanned, detached: lib.detached, archived: lib.archived, pageChecked: lib.pageChecked, scanVersion: lib.scanVersion, diag: lib.diag, fetchedAt: lib.fetchedAt, error: lib.error, signedIn: lib.signedIn, chatsCompleteAt: lib.chatsCompleteAt,
+    kinds: lib.kinds, related: lib.related, files: lib.files, scanned: lib.scanned, detached: lib.detached, archived: lib.archived, pageChecked: lib.pageChecked, scanVersion: lib.scanVersion, diag: lib.diag, projectsAt: lib.projectsAt, fetchedAt: lib.fetchedAt, error: lib.error, signedIn: lib.signedIn, chatsCompleteAt: lib.chatsCompleteAt,
   })));
   state.libFilter = ['unfiled', 'filed', 'archived'].includes(ls.get(LIB_FILTER_STORE)) ? ls.get(LIB_FILTER_STORE) : 'all';
   if (lib.scanVersion !== 4) { lib.scanned = {}; lib.pageChecked = {}; lib.scanVersion = 4; }   // new ways to find links: look again
@@ -5731,7 +5731,7 @@
         if (Array.isArray(r.scheduled) && r.scheduled.length) setTimeout(() => { try { cosCheckRoutinesAgainst(r.scheduled); } catch (e) { /* Chief of Staff not ready */ } }, 0);
         for (const k of Object.keys(LIB_KINDS)) {
           if (!Array.isArray(r[k]) || !r[k].length) continue;
-          if (k === 'chats' || k === 'projects') { lib[k] = r[k]; continue; }   // complete lists from Claude
+          if (k === 'chats' || k === 'projects') { lib[k] = r[k]; if (k === 'projects') lib.projectsAt = Date.now(); continue; }   // complete lists from Claude
           // Lists read from Claude's pages can come back short if a page is slow, so add to what we
           // have instead of replacing it: new items first, and nothing already known is dropped.
           const fresh = new Map(r[k].map(x => [normUrl(x.url), x]));
@@ -9776,6 +9776,7 @@
   function cosInstrPush(n, quiet) {
     return new Promise(done => {
       if (!n.claudeProject) return done('failed');
+      if (cosProjectCheck(n).k === 'gone') { if (!quiet) toast(`${n.name}\u2019s Claude Project is no longer in your account, so nothing was typed in. Link them to another project first.`); return done('gone'); }
       cosUi.page = n.id; cosUi.adding = true; cosUi.claudeShut = false; cosUi.srcFrom = 'claude'; renderCos();
       go({ kind: 'page', url: n.claudeProject.url });
       const mark = () => cosChange(() => { n.instructionsAt = Date.now(); n.instructionsSkills = staffSkillSig(n); }, null);
@@ -9799,7 +9800,7 @@
   // cannot be saved, so nothing is left half done without your knowing.
   async function cosInstrPushAll(list) {
     if (cosUi.pushing) return; cosUi.pushing = true;
-    let ok = 0, stopped = null;
+    let ok = 0, stopped = null; const gone = [];
     try {
       for (let i = 0; i < list.length; i++) {
         const { n, p } = list[i];
@@ -9807,12 +9808,14 @@
         if (currentApp !== 'cos') { setApp('cos'); await new Promise(z => setTimeout(z, 400)); }
         toast(`Updating ${n.name} (${i + 1} of ${list.length})…`);
         const r = await cosInstrPush(n, true);
+        if (r === 'gone') { gone.push(n); continue; }
         if (r === 'failed') { stopped = n; break; }
         ok++; await new Promise(z => setTimeout(z, 900));
       }
     } finally { cosUi.pushing = false; }
     cosUi.setupFor = null; cosUi.adding = false; try { renderCos(); } catch (e) { /* drawn next time */ }
     if (stopped) { toast(`${ok} updated. ${stopped.name} could not be saved automatically: finish that one by hand, then carry on.`, { label: 'Show the List', run: () => cosInstrCheck() }); cosChange(() => { delete stopped.instructionsAt; }, null); cosStartSetup(stopped); }
+    else if (gone.length) toast(`${ok} updated. ${gone.length === 1 ? `${gone[0].name}\u2019s project is` : `${gone.length} projects are`} no longer in your Claude account: link ${gone.length === 1 ? 'them' : 'those staff'} to another project.`, { label: 'Show the List', run: () => cosInstrCheck() });
     else { chime('made'); toast(`All ${ok} staff instructions are up to date in Claude.`, { label: 'Show the List', run: () => cosInstrCheck() }); }
   }
   // Projects already in Claude that look like this staff member's.
@@ -11361,8 +11364,27 @@ body { width: max-content !important; min-width: 0 !important; }
   // ---------- Chief of Staff: the … menu and keyboard shortcuts ----------
   // Where each staff member's Claude Project stands: whether it exists, whether their instructions are in it, and
   // whether those are the latest. One list for every profile, with the one thing to do beside each.
+  // Whether a staff member's Claude Project is still in his account. The app holds each one as a name and an
+  // address and never asked Claude whether that address still answers, so a project deleted or replaced in Claude
+  // left the app pushing instructions at a dead page and saying nothing. This answers only from a project list
+  // Claude itself gave us, and only when that list can be trusted: an empty list means the scan never reached the
+  // projects page, and an old one would call a live project gone. Anything less certain is 'unknown', never 'gone'.
+  const COS_PROJECT_FRESH = 7 * 864e5;
+  const projKey = u => { const m = /\/project\/([^/?#]+)/.exec(String(u || '')); return m ? m[1].toLowerCase() : ''; };
+  function cosProjectCheck(n) {
+    const P = n && n.claudeProject, key = projKey(P && P.url);
+    if (!P || !P.url) return { k: 'none', why: 'they have no project' };
+    if (!key) return { k: 'unknown', why: 'that address is not a project address' };
+    if (lib.signedIn === false) return { k: 'unknown', why: 'you are not signed in to Claude' };
+    if (lib.error) return { k: 'unknown', why: 'Claude\u2019s lists could not be read' };
+    const list = Array.isArray(lib.projects) ? lib.projects : [];
+    if (!list.length || !lib.projectsAt) return { k: 'unknown', why: 'your projects have not been read from Claude yet' };
+    if (Date.now() - lib.projectsAt > COS_PROJECT_FRESH) return { k: 'unknown', why: 'your projects were last read from Claude over a week ago' };
+    return list.some(pr => pr && projKey(pr.url) === key) ? { k: 'live', why: '' } : { k: 'gone', why: 'it is not in your Claude account' };
+  }
   function cosInstrState(n, mine) {
     if (!n.claudeProject) return { k: 'none', say: 'No Claude Project yet', why: 'They cannot take work until they have one.', go: 'Set Up\u2026' };
+    if (cosProjectCheck(n).k === 'gone') return { k: 'gone', say: 'Project not in Claude', why: `\u201c${n.claudeProject.name || 'Their project'}\u201d is no longer in your Claude account, so nothing can be saved into it.`, go: 'Relink\u2026' };
     if (!n.instructionsAt) return { k: 'todo', say: 'Instructions not added', why: 'Their project exists, but Claude has not been told their role or where the files are.', go: 'Add\u2026' };
     const when = new Date(n.instructionsAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
     if (!mine && !(n.folderId && nodeOf(n.folderId))) return { k: 'ok', say: 'Added ' + when, why: '', go: '' };
@@ -11383,11 +11405,11 @@ body { width: max-content !important; min-width: 0 !important; }
       if (!staff.length) continue;
       const h = document.createElement('div'); h.className = 'ic-h'; h.textContent = p.name; list.appendChild(h);
       for (const n of staff) {
-        const st = cosInstrState(n, !!act && act.id === p.id); total++; if (st.k === 'ok') ok++; else if (n.claudeProject) behind.push({ n, p });
+        const st = cosInstrState(n, !!act && act.id === p.id); total++; if (st.k === 'ok') ok++; else if (n.claudeProject && st.k !== 'gone') behind.push({ n, p });
         const r = document.createElement('div'); r.className = 'ic-r ' + st.k; r.innerHTML = '<span class="dot"></span><div><b></b><span></span></div><em></em>';
         r.querySelector('b').textContent = n.name || 'Staff member'; r.querySelector(':scope > div > span').textContent = st.why; r.querySelector('em').textContent = st.say;
         if (st.go) { const b = document.createElement('button'); b.type = 'button'; b.className = st.k === 'old' ? 'btn' : 'btn-primary'; b.textContent = st.go;
-          b.addEventListener('click', () => { d.close(); if (n.claudeProject) return cosInstrPushAll([{ n, p }]); if (!act || act.id !== p.id) setProfile(p.id, { quiet: true }); setTimeout(() => { try { if (currentApp !== 'cos') setApp('cos'); cosStartSetup(n); } catch (e) { toast('Open ' + (n.name || 'them') + ' in Chief of Staff to set them up.'); } }, act && act.id === p.id ? 0 : 500); });
+          b.addEventListener('click', () => { d.close(); if (st.k === 'gone') { if (!act || act.id !== p.id) setProfile(p.id, { quiet: true }); setTimeout(() => { try { if (currentApp !== 'cos') setApp('cos'); openNode(n); cosProjectMenu(lastMenuX || 200, lastMenuY || 200, n); } catch (e) { toast('Open ' + (n.name || 'them') + ' in Chief of Staff and use Set Up to link another project.'); } }, act && act.id === p.id ? 0 : 500); return; } if (n.claudeProject) return cosInstrPushAll([{ n, p }]); if (!act || act.id !== p.id) setProfile(p.id, { quiet: true }); setTimeout(() => { try { if (currentApp !== 'cos') setApp('cos'); cosStartSetup(n); } catch (e) { toast('Open ' + (n.name || 'them') + ' in Chief of Staff to set them up.'); } }, act && act.id === p.id ? 0 : 500); });
           r.appendChild(b); }
         list.appendChild(r);
       }
