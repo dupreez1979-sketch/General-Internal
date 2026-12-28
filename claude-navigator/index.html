@@ -11959,10 +11959,11 @@ body { width: max-content !important; min-width: 0 !important; }
       : `${from.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} – ${calAddDays(to, -1).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     const seg = document.createElement('div'); seg.className = 'seg';
     for (const [k, l] of [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['list', 'List']]) seg.appendChild(tb(`<span class="t">${l}</span>`, `Show ${l}`, () => { calState.view = k; calUi.q = ''; calSave(); calUi.scrolled = false; calRender(); }, !calUi.q && (v === k || (k === 'week' && v === 'workweek'))));
-    const busy = Object.values(calUi.loading).some(Boolean);
-    const lastAt = Math.max(0, ...Object.values(calUi.fetchedAt));
+    const busy = Object.values(calUi.loading).some(Boolean) || calG.loading;
+    const lastAt = Math.max(0, calG.at || 0, ...Object.values(calUi.fetchedAt));
     const upd = document.createElement('span'); upd.className = 'cal-upd';
-    upd.textContent = busy ? 'Reading your calendar…' : lastAt ? `Updated ${new Date(lastAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}` : '';
+    upd.textContent = busy ? (calG.cachedAt ? `Last read ${new Date(calG.cachedAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}, reading again…` : 'Reading your calendar…')
+      : lastAt ? `Updated ${new Date(lastAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}` : '';
     if (calUi.q) title.textContent = `Search: ${calUi.q}`;
     const cmore = tb(UI.more, 'More: Work Week, read your calendars again', e => { const r0 = e.currentTarget.getBoundingClientRect(); showMenu(r0.left, r0.bottom + 4, [
       { label: 'Work Week (Monday to Friday)', checked: v === 'workweek', run: () => { calState.view = v === 'workweek' ? 'week' : 'workweek'; calUi.q = ''; calSave(); calUi.scrolled = false; calRender(); } },
@@ -12665,7 +12666,35 @@ body { width: max-content !important; min-width: 0 !important; }
   // Each account's calendars are listed in the sidebar. Their meetings can be made, changed and deleted here, with
   // repeats, invitations, a Teams link and accept or decline; Outlook does the sending. A meeting from an account
   // that belongs to one profile takes that profile's colour unless you assign another.
-  const calG = { accounts: null, cals: {}, inst: [], key: '', loading: false, err: '' };
+  const calG = { accounts: null, cals: {}, inst: [], key: '', loading: false, err: '', cachedAt: 0 };
+  // The diary is read from Microsoft on every launch, so it came up blank and stayed blank until the slowest
+  // account answered. The last read is kept and painted at once, then replaced by the live one a few seconds
+  // later. Two rules keep that honest. It is kept whole or not at all: a diary that is missing a meeting is
+  // worse than one that is still loading, so a partial read (any account errored) is never kept, and a cache
+  // is only used for the exact range it was read for. And it never sets calG.at or calG.key, because those
+  // mean "a real read finished": reminders fire from the first and the ten-minute refresh keys off it.
+  const CAL_CACHE = 'claudeNavigator.calCache', CAL_CACHE_MAX = 2e6, CAL_CACHE_KEEP = 14 * 864e5;
+  function calCacheSave() {
+    try {
+      if (!calG.at || !calG.key || calG.err) return;                     // partial or failed: not kept
+      const str = JSON.stringify({ v: 1, key: calG.key, at: calG.at, inst: calG.inst });
+      ls.set(CAL_CACHE, str.length > CAL_CACHE_MAX ? '' : str);          // too big to keep whole: keep none
+    } catch (e) { /* the diary works without it */ }
+  }
+  function calCacheUse(key) {
+    try {
+      const x = JSON.parse(ls.get(CAL_CACHE) || 'null');
+      if (!x || x.v !== 1 || x.key !== key || !Array.isArray(x.inst) || !x.inst.length) return false;
+      if (!x.at || Date.now() - x.at > CAL_CACHE_KEEP) return false;
+      // An account signed out of since is not shown: its meetings are no longer his to see here.
+      const live = new Set((calG.accounts || []).map(a => a.id));
+      const inst = x.inst.filter(i => i && i.g && live.has(i.g.acc));
+      if (!inst.length) return false;
+      calG.inst = inst; calG.cachedAt = x.at;
+      calRender();
+      return true;
+    } catch (e) { return false; }
+  }
   const calTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } };
   const calPad = n => String(n).padStart(2, '0');
   // Time zones. A meeting is set in one time zone (the profile's, unless you choose another): the times you type are
@@ -12706,6 +12735,7 @@ body { width: max-content !important; min-width: 0 !important; }
     calG.loading = true; calG.err = '';
     try {
       calG.accounts = mailWithShared(await window.navigatorApp.acctList());
+      if (!calG.at && !calG.inst.length) calCacheUse(key);               // last read on screen while this one runs
       const out = [];
       for (const acc of calG.accounts) {
         if (!calG.cals[acc.id] || force) {
@@ -12724,9 +12754,10 @@ body { width: max-content !important; min-width: 0 !important; }
           }
         }));
       }
-      calG.inst = out; calG.key = key; calG.at = Date.now();
+      calG.inst = out; calG.key = key; calG.at = Date.now(); calG.cachedAt = 0;
     } catch (e) { calG.err = String(e && e.message || e); }
     calG.loading = false;
+    calCacheSave();
     if (calG.want) { const w = calG.want; calG.want = null; calGLoad(w[0], w[1], false); }
     calRender();
     if (calG.at && Date.now() - calG.at < 5000) calRemind();     // anything due to start soon
