@@ -2471,7 +2471,7 @@ ipcMain.handle('conn-pull', async e => {
     const cmds = (Array.isArray(r.data.cmds) ? r.data.cmds : []).filter(x => x && /^[0-9a-f]{10}$/.test(String(x.ref)) && ['emails', 'meetings', 'changes', 'actions', 'documents', 'handover'].includes(x.kind) && Number.isInteger(x.index) && ['open', 'dismiss', 'amend'].includes(x.act) && (x.kind !== 'handover' || x.act === 'amend')).slice(0, 20)
       .map(x => { const o = { ref: String(x.ref), kind: x.kind, index: x.index, act: x.act }; if (x.act === 'amend') { o.data = {}; for (const k of AMEND[x.kind] || []) if (x.data && typeof x.data[k] === 'string') o.data[k] = x.data[k].slice(0, 400); } return o; });
     // (small questions Claude has for this Mac: a name to look up, when you are free, who your staff are)
-    const asks = (Array.isArray(r.data.asks) ? r.data.asks : []).filter(q => q && /^[0-9a-f-]{36}$/.test(String(q.id)) && ['lookup_address', 'find_free_time', 'list_staff', 'list_design_folders'].includes(q.kind)).slice(0, 10).map(q => ({ id: String(q.id), kind: q.kind, args: q.args && typeof q.args === 'object' ? q.args : {} }));
+    const asks = (Array.isArray(r.data.asks) ? r.data.asks : []).filter(q => q && /^[0-9a-f-]{36}$/.test(String(q.id)) && ['lookup_address', 'find_free_time', 'list_staff', 'list_actions', 'list_design_folders'].includes(q.kind)).slice(0, 10).map(q => ({ id: String(q.id), kind: q.kind, args: q.args && typeof q.args === 'object' ? q.args : {} }));
     return { ok: true, fresh: items.map(x => x.id), items: connBox(), cmds, asks, designs, notes };
   } catch (er) { return { ok: false }; }
 });

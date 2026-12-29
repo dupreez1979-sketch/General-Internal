@@ -170,6 +170,15 @@ const ASK_TOOLS = [{
   description: "Ask the user's Mac for his staff in each of his profiles: each one's title and what they do. Use it to decide who an action is for, so you can name them exactly.",
   inputSchema: { type: "object", properties: {} },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}, {
+  name: "list_actions",
+  title: "See what his staff have on",
+  description: "Ask the user's Mac what is on each staff member's list of actions, profile by profile. Use it when he asks what his staff have on, what is outstanding, who is busy, or what somebody has finished. \"Open\" means the same here as the Open actions count in his app: on their list, not done and not archived. Give closed_since as YYYY-MM-DD to see what each of them has finished since that day as well. With many staff the wording of every action does not fit in one answer, and it then gives the count for each of them and says so: ask again for one profile by name to read them out. It changes nothing.",
+  inputSchema: { type: "object", properties: {
+    profile: { type: "string", description: "Only one of his organisations, by name, exactly as list_staff gives it (for example \"Monkey Baa\" or \"NCTI\"). Leave it out for every profile. Give it when he asks about one, and to read out the actions themselves rather than the counts." },
+    closed_since: { type: "string", description: "YYYY-MM-DD. Also list what each staff member has finished on or after that day. Leave it out for open actions only, which is what he usually wants first." },
+  } },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }];
 
 // ---------- The panel shown in the chat ----------
@@ -404,7 +413,7 @@ His app has a Design Studio: finished designs he has chosen to keep (presentatio
 
 ## Small questions his Mac can answer
 
-Three tools ask the app on his Mac one narrow thing each. They are quick, and they give you only what you asked for.
+Four tools ask the app on his Mac one narrow thing each. They are quick, and they give you only what you asked for.
 
 - \`lookup_address\`: the email address of someone he writes to, from a name. Use it before handing over an email or
   a meeting when you have only a name. Pass \`profile\` as well: he keeps his organisations apart, and the same name
@@ -412,6 +421,10 @@ Three tools ask the app on his Mac one narrow thing each. They are quick, and th
 - \`find_free_time\`: when he is free between two days, across all his calendars. It gives free stretches only. Use it
   before you propose a meeting time, and offer two or three of the times it returns.
 - \`list_staff\`: his staff in each profile and what each does. Use it to name the right person for an action.
+- \`list_actions\`: what is on each staff member's list, profile by profile, with the count of open actions for each
+  and the actions themselves where they fit. Use it when he asks what his staff have on or what is outstanding, and
+  before you hand over an action, so you do not add one that is already on their list. Pass \`closed_since\` as
+  YYYY-MM-DD to see what they have finished too, and \`profile\` to read out one organisation in full.
 - \`check_outcome\` with no reference and \`waiting_only\`: everything still waiting for him. It answers with his Mac
   asleep, and takes a \`profile\` so you can ask about one organisation. It gives the kind, the organisation, the
   date and the state, never the subject or the people: say what you know and do not guess the rest.
@@ -563,6 +576,12 @@ async function mcp(req: Request, secret: string) {
           args.name = String(a.name || "").trim().slice(0, 120);
           if (!args.name) return ok({ content: [{ type: "text", text: "Give the person's name." }], isError: true });
           const pf = String(a.profile || "").trim().slice(0, 80); if (pf) args.profile = pf;
+        }
+        if (p.name === "list_actions") {
+          const pf = String(a.profile || "").trim().slice(0, 80); if (pf) args.profile = pf;
+          const cs = String(a.closed_since || "").trim();
+          if (cs && !/^\d{4}-\d{2}-\d{2}$/.test(cs)) return ok({ content: [{ type: "text", text: "Give closed_since as YYYY-MM-DD." }], isError: true });
+          if (cs) args.closed_since = cs;
         }
         if (p.name === "find_free_time") {
           const D = /^\d{4}-\d{2}-\d{2}$/, T = /^\d{2}:\d{2}$/;

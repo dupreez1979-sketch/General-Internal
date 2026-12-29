@@ -20179,6 +20179,58 @@ body { width: max-content !important; min-width: 0 !important; }
       if (anyCmp) out.push('When you use Composio for one of these profiles, name its Composio account on the call. Composio holds all of his mailboxes at once and will refuse an action that names none. Never act in one profile\u2019s mailbox for another.');
       return out.join('\n\n');
     }
+    // Each staff member's open actions, profile by profile. Three things make this honest rather than merely
+    // useful. It reads with nodeOf and never staffFolder(), because staffFolder() makes the folder when there
+    // isn't one and a question must not change his tree. "Open" is the app's own meaning, the one behind the
+    // Open actions count on screen: a link on their list, not done, not archived, not a Skill and not something
+    // they produced, so the number here and the number he can see agree. And it is never cut in the middle:
+    // the answer is capped at 6000 characters further down the line, so if the detail will not fit it falls
+    // back to counts for everyone and says so, rather than printing a list that stops and looks complete.
+    if (q.kind === 'list_actions') {
+      const want = String(a.profile || '').trim().toLowerCase();
+      const since = /^\d{4}-\d{2}-\d{2}$/.test(String(a.closed_since || '')) ? Date.parse(String(a.closed_since) + 'T00:00:00') : 0;
+      const one = x => String(x || '').replace(/\s+/g, ' ').trim();
+      const rows = [];
+      for (const p of profiles()) {
+        if (want && one(p.name).toLowerCase() !== want) continue;
+        const t = (cos.teams || {})[p.id]; if (!t) continue;
+        const staff = [];
+        for (const st of (t.nodes || []).filter(x => x.kind === 'staff' && !x.chief && one(x.name))) {
+          const f = st.folderId && nodeOf(st.folderId);
+          const all = f && f.type === 'folder' ? workItems(f).filter(x => x.type === 'link' && !inSkills(x.id)) : [];
+          staff.push({ name: one(st.name), noFolder: !f,
+            open: all.filter(x => !x.done && !inArchive(x.id) && !isOutputItem(x)),
+            shut: since ? all.filter(x => x.done && (x.doneAt || 0) >= since) : [] });
+        }
+        if (staff.length) rows.push({ profile: one(p.name), staff });
+      }
+      if (!rows.length) return want ? `He has no staff set up under \u201C${one(a.profile)}\u201D.` : 'He has no staff set up in the app yet.';
+      const totOpen = rows.reduce((n, r) => n + r.staff.reduce((m, x) => m + x.open.length, 0), 0);
+      const totShut = rows.reduce((n, r) => n + r.staff.reduce((m, x) => m + x.shut.length, 0), 0);
+      const totStaff = rows.reduce((n, r) => n + r.staff.length, 0);
+      const head = `${totStaff} staff, ${totOpen} open action${totOpen === 1 ? '' : 's'}`
+        + (since ? `, ${totShut} closed since ${String(a.closed_since)}` : '') + '.';
+      const build = detail => {
+        const out = [head];
+        for (const r of rows) {
+          const l = [r.profile];
+          for (const x of r.staff) {
+            l.push(`- ${x.name}: ${x.noFolder ? 'no folder yet, so nothing on their list' : x.open.length ? `${x.open.length} open` : 'nothing open'}`
+              + (x.shut.length ? `, ${x.shut.length} closed` : ''));
+            if (!detail) continue;
+            for (const z of x.open.slice(0, 20)) l.push(`    open: ${one(z.name).slice(0, 160)}`);
+            if (x.open.length > 20) l.push(`    (and ${x.open.length - 20} more open)`);
+            for (const z of x.shut.slice(0, 20)) l.push(`    closed ${new Date(z.doneAt).toLocaleDateString('en-AU')}: ${one(z.name).slice(0, 160)}`);
+            if (x.shut.length > 20) l.push(`    (and ${x.shut.length - 20} more closed)`);
+          }
+          out.push(l.join('\n'));
+        }
+        return out.join('\n\n');
+      };
+      const full = build(true);
+      if (full.length <= 5600) return full;
+      return build(false) + `\n\nThat is the count for everyone, because the wording of every action does not fit in one answer. Ask again for one profile by name to see them written out.`;
+    }
     if (q.kind === 'lookup_address') {
       const name = String(a.name || '').trim().slice(0, 120); if (!name) return 'No name was given.';
       // One book of people, whatever profile he is in. He writes to the same people from more than one
