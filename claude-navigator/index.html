@@ -1965,6 +1965,7 @@
   dialog.instr-dlg .ic-r { display: flex; align-items: center; gap: var(--sp-2h); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
   dialog.instr-dlg .ic-r > div { flex: 1; min-width: 0; } dialog.instr-dlg .ic-r b { display: block; font-size: var(--fs-body); } dialog.instr-dlg .ic-r div span { display: block; font-size: var(--fs-caption); color: var(--muted); }
   dialog.instr-dlg .ic-r .ic-open { flex: none; font-size: var(--fs-caption); padding: 2px 8px; }
+  dialog.instr-dlg .sh-to { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-caption); color: var(--muted); } dialog.instr-dlg .sh-to input { flex: 1; min-width: 0; }
   dialog.instr-dlg .ic-r em { flex: none; font-style: normal; font-size: var(--fs-caption); color: var(--muted); }
   dialog.instr-dlg .ic-r .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #c0392b; } dialog.instr-dlg .ic-r.ok .dot { background: #2e9e5b; } dialog.instr-dlg .ic-r.old .dot { background: #e0a020; } dialog.instr-dlg .ic-r.gone em { color: #c0392b; font-weight: 600; }
   .pop-leaving { opacity: .55; outline: 2px dashed var(--accent); outline-offset: -2px; }
@@ -9772,6 +9773,117 @@
     if (seen === null) return 'unchecked';
     return held(seen) ? 'saved' : 'notsaved';
   })()`;
+  // ---------- Sharing a staff member's chat with another Claude account of his ----------
+  // Claude can invite a named email address to one chat: the invitation is tied to that address, the person sees a
+  // snapshot of the chat as it was when it was shared, and anything said afterwards stays private unless it is
+  // shared again. So this drives Claude's own Share dialog, and it carries the same two lessons the Instructions
+  // box taught. The box is found by what it is called, never as "the first box in the dialog", because a share
+  // dialog also holds a search box and the chat's own message box, and typing an email address into the wrong one
+  // then pressing the button would share the chat with whoever the other box was for. And the address is read back
+  // out of the dialog afterwards: a button that was clicked is not proof that anybody was invited, which is exactly
+  // how four staff ended up recorded as set up on empty instruction boxes.
+  const SHARE_FIND = `
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const vis = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+    const txt = e => ((e && (e.innerText || e.textContent)) || '').replace(/\\s+/g, ' ').trim();
+    const NAME = e => (txt(e) + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
+    // What the email box calls itself, and what it must never be: the chat's own message box and the search box
+    // both sit on screen while the dialog is open.
+    const WANT = /(email|people|invite|add (people|person)|share with|recipient)/i;
+    const NOT = /(message|reply|chat|ask|search|how can i help|what are you (working|trying)|title|rename|feedback|comment)/i;
+    const own = el => {
+      const bits = [el.getAttribute('aria-label') || '', el.getAttribute('placeholder') || '', el.getAttribute('name') || '', el.getAttribute('data-testid') || '', el.getAttribute('type') || ''];
+      const by = el.getAttribute('aria-labelledby');
+      if (by) for (const id of by.split(/\\s+/)) { const n = document.getElementById(id); if (n) bits.push(txt(n)); }
+      if (el.id) { try { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) bits.push(txt(l)); } catch (e) { /* an id the selector cannot take */ } }
+      const w = el.closest('label'); if (w) bits.push(txt(w));
+      return bits.join(' ').replace(/\\s+/g, ' ').trim();
+    };
+    const near = el => {
+      let p = el;
+      for (let i = 0; i < 4 && p; i++) {
+        p = p.parentElement; if (!p) break;
+        const out = [];
+        for (const h of p.querySelectorAll('label, h1, h2, h3, h4, [role="heading"]')) { if (h.contains(el)) continue; const t = txt(h); if (t && t.length < 80) out.push(t); }
+        if (out.length) return out.join(' ');
+      }
+      return '';
+    };
+    const dlg = () => [...document.querySelectorAll('[role="dialog"]')].filter(vis).pop() || null;
+    // Only a real one-line field, never a textarea or a rich box: the message box is one of those.
+    const fields = root => [...root.querySelectorAll('input')].filter(el => vis(el) && !/^(hidden|checkbox|radio|file|range|submit|button)$/i.test(el.getAttribute('type') || 'text'));
+    const findMail = () => {
+      const d = dlg(); if (!d) return null;
+      const list = fields(d);
+      for (const el of list) if ((el.getAttribute('type') || '').toLowerCase() === 'email') return { el: el, why: 'type' };
+      for (const el of list) if (WANT.test(own(el)) && !NOT.test(own(el))) return { el: el, why: 'label' };
+      for (const el of list) if (!NOT.test(own(el)) && WANT.test(near(el))) return { el: el, why: 'heading' };
+      if (list.length === 1 && !NOT.test(own(list[0]))) return { el: list[0], why: 'only' };
+      return null;
+    };
+    const openShare = () => {
+      const b = [...document.querySelectorAll('button, [role="button"], a[role="button"]')].filter(vis)
+        .find(e => { const t = NAME(e); return /^share\\b|^share$|share (chat|conversation)/i.test(t) && t.length < 40; });
+      if (b) { b.click(); return true; }
+      return false;
+    };
+    const type = (el, v) => {
+      const proto = el.tagName === 'INPUT' ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+      const set = Object.getOwnPropertyDescriptor(proto, 'value'); el.focus();
+      if (set && set.set) set.set.call(el, v); else el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const shut = () => {
+      const d = dlg();
+      const b = d && [...d.querySelectorAll('button')].find(e => /^(done|close|cancel)/i.test(txt(e)));
+      if (b) b.click(); else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    };
+  `;
+  // Invites one address to the chat that is open in the pane. It answers 'shared' (the address is now listed in the
+  // dialog), 'already' (it was there before this ran, so nothing was sent again), 'noshare' (no Share button on this
+  // page, so it is probably not a chat), 'nobox' (the dialog opened but the box for an address was not found, and
+  // nothing was typed anywhere), 'refused' (Claude would not have it, which on a Team or Enterprise plan usually
+  // means sharing outside the organisation is turned off) or 'failed'. Only 'shared' and 'already' mean he is on it.
+  const SHARE_CHAT = email => `(async () => {
+    ${SHARE_FIND}
+    const addr = ${JSON.stringify(String(email).trim().toLowerCase())};
+    if (!addr) return 'failed';
+    const listed = () => { const d = dlg(); return !!d && txt(d).toLowerCase().includes(addr); };
+    const refused = () => { const d = dlg(); const t = d ? txt(d).toLowerCase() : ''; return /(can't|cannot|not allowed|isn't allowed|not permitted|outside your organi|turned off|disabled by|admin)/.test(t) && !listed(); };
+    // The dialog takes a moment to appear, and on a slow page the Share button does too.
+    let opened = false;
+    for (let i = 0; i < 40; i++) {
+      if (dlg() && findMail()) { opened = true; break; }
+      if (!opened && !dlg()) opened = openShare() || opened;
+      await sleep(250);
+    }
+    const d0 = dlg();
+    if (!d0) return 'noshare';
+    if (listed()) { shut(); return 'already'; }           // already invited: nothing is sent a second time
+    const box = findMail();
+    if (!box) { shut(); return 'nobox'; }                 // nothing was typed into any other box
+    type(box.el, addr);
+    await sleep(150);
+    // Claude takes the address either on Enter or from a button beside the box. Enter first, because a button
+    // found by its words is the looser of the two.
+    box.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    box.el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    for (let i = 0; i < 24 && !listed(); i++) {
+      if (refused()) { shut(); return 'refused'; }
+      if (i === 4) {
+        const d = dlg();
+        const b = d && [...d.querySelectorAll('button, [role="button"]')].filter(vis)
+          .find(e => { const t = NAME(e); return /^(invite|add|send|share)\\b/i.test(t) && t.length < 30 && !e.disabled; });
+        if (b) b.click();
+      }
+      await sleep(250);
+    }
+    const won = listed();
+    if (!won && refused()) { shut(); return 'refused'; }
+    shut();
+    return won ? 'shared' : 'failed';
+  })()`;
   // One staff member's instructions, put into their Claude Project and saved there, with nothing for you to copy or
   // press. It is done in the Claude pane in front of you, after you asked for it. Resolves 'saved', 'same' (they were
   // already the latest) or 'failed' (then it is left open for you to finish by hand).
@@ -11450,6 +11562,81 @@ body { width: max-content !important; min-width: 0 !important; }
     d.querySelector('.hint').textContent = total ? (ok === total ? `All ${total} staff are up to date. Nothing to do.` : `${ok} of ${total} staff are up to date. ${total - ok} need${total - ok === 1 ? 's' : ''} something.`) : 'No staff have been added yet.';
     if (!total || ok === total) d.querySelector('.ic-how').remove();
     if (behind.length > 1) { const all = document.createElement('button'); all.type = 'button'; all.className = 'btn-primary'; all.textContent = `Update All ${behind.length}`; all.title = 'Does each one in turn in the Claude pane while you watch: opens their project, puts the new instructions in, and saves'; all.addEventListener('click', () => { d.close(); cosInstrPushAll(behind); }); const close = d.querySelector('[data-x="close"]'); close.className = 'btn'; close.before(all); }
+    d.querySelector('[data-x="close"]').addEventListener('click', () => d.close());
+  }
+  // ---------- Share open chats with another Claude account ----------
+  // Only a real chat can be shared. An action that has not been started yet still points at claude.ai/new, so there
+  // is no conversation there to invite anybody to: those are counted and said out loud rather than listed as if a
+  // click would do something. "Open" is the same meaning as everywhere else: on their list, not done, not archived.
+  // It reads with nodeOf and never staffFolder(), because staffFolder() makes the folder when there is none and
+  // opening a list must not change his tree.
+  const COS_SHARE_TO = 'claudeNavigator.shareTo';
+  const cosShareTo = () => String(ls.get(COS_SHARE_TO) || '').trim().toLowerCase();
+  const cosShareOk = a => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(a || '').trim());
+  function cosShareRows() {
+    const rows = []; let unstarted = 0;
+    for (const p of profiles()) {
+      const t = (cos.teams || {})[p.id]; if (!t) continue;
+      for (const st of (t.nodes || []).filter(x => x.kind === 'staff' && !x.chief && String(x.name || '').trim())) {
+        const f = st.folderId && nodeOf(st.folderId); if (!f || f.type !== 'folder') continue;
+        for (const x of workItems(f).filter(z => z.type === 'link' && !inSkills(z.id))) {
+          if (x.done || inArchive(x.id) || isOutputItem(x)) continue;
+          if (/claude\.ai\/chat\//.test(String(x.url || ''))) rows.push({ p, st, x });
+          else if (/claude\.ai\/new/.test(String(x.url || ''))) unstarted++;
+        }
+      }
+    }
+    return { rows, unstarted };
+  }
+  // Invites the address to one chat, in the Claude pane, while he watches. Mirrors cosInstrPush: only 'shared' and
+  // 'already' count, and anything else says which way it fell short rather than reporting success.
+  async function cosShareOne(row, addr) {
+    if (!cosShareOk(addr)) return 'failed';
+    setApp('claude'); go({ kind: 'page', url: row.x.url });
+    for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 250)); if (/claude\.ai\/chat\//.test(String(state.pageUrl || ''))) break; }
+    await new Promise(r => setTimeout(r, 800));
+    try { return await viewExec(SHARE_CHAT(addr)); } catch (e) { return 'failed'; }
+  }
+  const COS_SHARE_SAY = { shared: 'Invited', already: 'Already invited', noshare: 'No Share button on that page',
+    nobox: 'Could not find where to put an address, so nothing was typed', refused: 'Claude would not share it outside your account', failed: 'Did not go through' };
+  function cosShareDlg() {
+    const { rows, unstarted } = cosShareRows();
+    const d = mailDlg('instr-dlg', '<h2>Share open chats</h2><p class="hint"></p><label class="sh-to">Invite this address<input type="email" placeholder="you@example.com" autocomplete="off"></label><div class="ic-list"></div><p class="hint ic-how">Each one opens that chat in the Claude pane and invites the address through Claude\u2019s own Share dialog, while you watch. The invitation is tied to that address, and whoever opens it sees the chat as it is now: anything said afterwards stays private unless you share it again.</p><div class="dlg-actions"><span class="dlg-spacer"></span><button class="btn-primary" data-x="close">Done</button></div>');
+    const box = d.querySelector('.sh-to input'), list = d.querySelector('.ic-list');
+    box.value = cosShareTo();
+    box.addEventListener('change', () => { const v = String(box.value).trim().toLowerCase(); if (!v || cosShareOk(v)) { ls.set(COS_SHARE_TO, v); paint(); } else toast('That does not look like an email address.'); });
+    d.querySelector('.hint').textContent = rows.length
+      ? `${rows.length} open chat${rows.length === 1 ? '' : 's'} across your staff.` + (unstarted ? ` ${unstarted} other open action${unstarted === 1 ? ' has' : 's have'} not been started in Claude yet, so there is no chat to share.` : '')
+      : unstarted ? `No open chats yet. ${unstarted} open action${unstarted === 1 ? ' has' : 's have'} not been started in Claude, so there is nothing to share.` : 'No open chats on anybody\u2019s list.';
+    if (!rows.length) { d.querySelector('.ic-how').remove(); d.querySelector('.sh-to').remove(); }
+    function paint() {
+      list.replaceChildren();
+      const addr = String(box.value).trim().toLowerCase(), can = cosShareOk(addr);
+      let last = '';
+      for (const row of rows) {
+        const head = `${row.p.name} \u00b7 ${row.st.name}`;
+        if (head !== last) { const h = document.createElement('div'); h.className = 'ic-h'; h.textContent = head; list.appendChild(h); last = head; }
+        const r = document.createElement('div'); r.className = 'ic-r'; r.innerHTML = '<span class="dot"></span><div><b></b><span></span></div><em></em>';
+        r.querySelector('b').textContent = String(row.x.name || 'Chat').slice(0, 120);
+        r.querySelector(':scope > div > span').textContent = row.x.src && row.x.src.label ? String(row.x.src.label).slice(0, 90) : '';
+        const o = document.createElement('button'); o.type = 'button'; o.className = 'btn ic-open'; o.textContent = 'Open';
+        o.title = 'Open this chat in Claude'; o.addEventListener('click', () => { d.close(); setApp('claude'); go({ kind: 'page', url: row.x.url }); });
+        r.appendChild(o);
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-primary'; b.textContent = 'Share';
+        b.disabled = !can; b.title = can ? `Invite ${addr} to this chat` : 'Put an address in the box first';
+        b.addEventListener('click', async () => {
+          b.disabled = true; b.textContent = 'Sharing\u2026';
+          const got = await cosShareOne(row, addr);
+          b.textContent = got === 'shared' || got === 'already' ? COS_SHARE_SAY[got] : 'Share';
+          b.disabled = got === 'shared' || got === 'already';
+          if (got !== 'shared' && got !== 'already') { chime('no'); toast(`${COS_SHARE_SAY[got] || 'Did not go through'}: \u201C${String(row.x.name || 'that chat').slice(0, 50)}\u201D was not shared.`); }
+          else toast(`${COS_SHARE_SAY[got]}: ${addr} on \u201C${String(row.x.name || 'that chat').slice(0, 50)}\u201D.`);
+        });
+        r.appendChild(b);
+        list.appendChild(r);
+      }
+    }
+    paint();
     d.querySelector('[data-x="close"]').addEventListener('click', () => d.close());
   }
   function cosMoreMenu(x, y) {
